@@ -43,13 +43,11 @@ and the export can be rebuilt from published audio at any time.
 - [x] **Make the timezone-dependent test pass anywhere.** *(2026-12-11)* The test now schedules
   retries with `now_utc()` like the processor does. Production code was already correct. The full
   suite passes in America/Chicago without `TZ=UTC`.
-- [?] **Find out how the OpenSwim Pro orders playback. This determines how P2 and P3 work.**
-  *Tooling is ready; waiting on your test.* Run
-  `docker compose exec app python scripts/make_order_test_files.py` on the laptop and follow
-  [Documentation/WINDOWS_LAPTOP.md §6](Documentation/WINDOWS_LAPTOP.md#6-openswim-pro-playback-order-test).
-  Many headphone MP3 players play in FAT32 *write* order, not filename order. If the OpenSwim does,
-  files must be copied one at a time in sequence. Also record resume-after-power-off behavior and how
-  it handles subfolders. **Result:** _not yet tested_.
+- [x] **Find out how the OpenSwim Pro orders playback.** *(tested 2026-12-12)* **Result: it plays in
+  copy (FAT32 write) order, not filename order.** The files were copied as 003, 001, 002 and played as
+  3 beeps, 1, then 2. So `001_` prefixes alone can't control order, and dragging a whole folder in
+  Explorer gives an unpredictable order. P3's sequential copy step is **required**. Not yet
+  recorded: resume after power-off, and how subfolders are handled.
 - [x] **Harden the laptop deployment.** *(2026-12-11)* The compose port binds to
   `${PAR_BIND_ADDRESS:-127.0.0.1}`, so it is localhost-only by default. `.gitattributes` keeps LF
   for text files. Login and LAN steps are in `Documentation/WINDOWS_LAPTOP.md` §3. Still to do on
@@ -110,7 +108,9 @@ and the export can be rebuilt from published audio at any time.
 - [ ] **FAT32-safe sequential filenames.** Use the pattern `NNN_Show_-_Episode_Title.mp3` (with a
   `_PartN` suffix when split): zero-padded to 3 digits, special characters removed (`\/:*?"<>|`),
   ASCII-folded, length-capped (keep the full name well under 255 characters; ~80 is friendlier for
-  the device). New exports get the next number in sequence; P3 can renumber everything.
+  the device). New exports get the next number in sequence; P3 can renumber everything. The device
+  ignores filenames for order (P0), so the numbers are for people and for the copy script's sort
+  order.
 - [ ] **Write ID3 tags on the export copy.** Set title, artist/album = show, track number = position,
   and optionally embedded artwork. Even if the headphones ignore tags, it helps when browsing the
   files on a PC.
@@ -126,11 +126,13 @@ and the export can be rebuilt from published audio at any time.
 - [ ] **Apply order → renumber.** Clicking Apply renames the files to `001_…`, `002_…` to match the
   list. Rename in two phases (to temporary names first) so a crash midway can't leave colliding
   names, and make it safe to run twice.
-- [?] **Copy to headphones in order.** Depends on the P0 playback-order test. If the device plays in
-  write order, add a generated PowerShell script (or **Copy to drive** instructions) that copies the
-  files to the OpenSwim drive one at a time in numbered order. Optionally offer to wipe the device's
-  podcast folder first, with confirmation. Docker cannot reliably see a USB drive plugged in after
-  startup, so this step runs on Windows, not in the container.
+- [ ] **Copy to headphones in order (required: the device plays in copy order).** Generate a
+  PowerShell script (or a **Copy to headphones** button that writes one) that copies the exported
+  files to the OpenSwim drive **one at a time, in list order**, waiting for each to finish. Because
+  order is set at write time, reordering means clearing the device's podcast folder and copying
+  everything again. The script must ask for confirmation, delete only files it previously copied
+  (identified by the `NNN_` pattern or a manifest), and never format the device. It runs on Windows,
+  since Docker can't reliably see a USB drive plugged in after startup.
 - [ ] **Order defaults.** New exports go to the end of the list. Add helper sorts: "by release date",
   "by show, then date", and "interleave shows".
 
@@ -200,4 +202,5 @@ and the export can be rebuilt from published audio at any time.
 | 2026-12-11 | Fork roadmap lives in root `ROADMAP.md`; upstream `Documentation/ROADMAP.md` is left untouched. |
 | 2026-12-11 | Splitting, naming and ordering apply to an export copy; published feed audio is unchanged. |
 | 2026-12-11 | Raised upstream's `filelock<4` cap to `<5` to take the 4.3.0 security fix (no 3.x fix exists). Revisit if upstream merges change the cap. |
+| 2026-12-12 | The OpenSwim Pro plays in copy order, so P3 includes a required in-order copy-to-device script. Filename numbers alone are not enough. |
 | 2026-12-11 | Recommended build order is P0 → P1 → P2 → P3 → P4. The split (P4) depends on the export pipeline (P2) existing. |

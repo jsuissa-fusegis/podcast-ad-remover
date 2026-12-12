@@ -6,6 +6,7 @@
 
 - Add `CLAUDE.md` with fork-specific agent guidance: no Docker Hub publishing, `dev` as the deploy branch, Windows Docker Desktop update steps and local verification environment.
 - Add root `ROADMAP.md` for fork priorities: episode picker, OpenSwim export folder and ordering, long-episode splitting, and security/reliability work.
+- Record the OpenSwim Pro playback-order result (it plays in copy order) and make the in-order copy-to-device step a required part of roadmap P3.
 - Fix: declare `PAR_BIND_ADDRESS` in `Settings`. The app reads the bind-mounted `.env` and rejects unknown keys, so a `.env` copied from the new `env.example` crashed startup with `extra_forbidden` (connection refused on port 8000). `tests/test_env_example.py` now checks that every `env.example` key loads.
 - Document recommended CPU settings for the i7 U-series laptop and warn that hand-picked (manual) episodes are deleted after 14 days by default.
 - Security: update Pillow 13.0.0, setuptools 84.2.1, brotli 1.2.1, certifi 2026.10.18, msgpack 1.2.3, oauthlib 4.0.1 and filelock 4.3.0 (the `requirements.txt` cap moves from `<4` to `<5`), clearing every `pip-audit` finding. Replace the yanked `av` 18.1.0 with 18.1.1.

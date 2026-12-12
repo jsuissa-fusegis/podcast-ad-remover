@@ -143,6 +143,9 @@ order** or in the **order they were copied**.
 | 1 beep, then 2, then 3 | Plays in **filename order**. Numbered prefixes are enough, and drag-and-drop works. |
 | 3 beeps, then 1, then 2 | Plays in **copy (write) order**. Files must be copied one by one in sequence, so the fork will provide a copy script. |
 
+**Result (2026-12-12): the OpenSwim Pro plays in copy order** (3 beeps, then 1, then 2). Fill
+the headphones with the fork's in-order copy step (roadmap P3), not Explorer drag-and-drop.
+
 Also note whether it resumes where you left off after powering off, and how it handles subfolders.
 Record the result in the root `ROADMAP.md` (P0) so the export design (P2/P3) can rely on it.
 Delete the test files from the headphones afterwards.
