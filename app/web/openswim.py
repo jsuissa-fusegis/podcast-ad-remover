@@ -81,6 +81,18 @@ async def openswim_clear(episode_ids: list[int] | None = Body(default=None, embe
     return {"status": "ok", "cleared": len(cleared), "deleted": deleted}
 
 
+@router.post("/api/openswim/order")
+async def openswim_order(episode_ids: list[int] = Body(..., embed=True), user=Depends(require_admin)):
+    """Renumber the export folder to the given order (fork roadmap P3)."""
+    try:
+        result = await asyncio.to_thread(openswim_export.reorder, episode_ids)
+    except openswim_export.ExportUnavailable as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {"status": "ok", **result}
+
+
 @router.post("/api/openswim/episodes/{episode_id}")
 async def openswim_add_episode(episode_id: int, user=Depends(require_auth)):
     require_episode_management(user, episode_id)
