@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -95,10 +96,14 @@ def _clean(text: str) -> str:
     return text.strip("._ ")
 
 
-def export_filename(position: int, show: str, title: str, part: int | None = None, ext: str = ".mp3") -> str:
-    """``NNN_Show_-_Title[_PartN].ext``: ASCII, FAT32-safe, at most MAX_NAME_CHARS characters."""
+def export_filename(position: int, show: str, title: str, part: int | None = None, ext: str = ".mp3",
+                    part_width: int = 1) -> str:
+    """``NNN_Show_-_Title[_PartN].ext``: ASCII, FAT32-safe, at most MAX_NAME_CHARS characters.
+
+    ``part_width`` zero-pads part numbers (``_Part01``) when an episode has 10+ parts, so names sort.
+    """
     prefix = f"{position:03d}_"
-    suffix = (f"_Part{part}" if part else "") + ext
+    suffix = (f"_Part{part:0{part_width}d}" if part else "") + ext
     show_part, title_part = _clean(show) or "Podcast", _clean(title) or "Episode"
     budget = MAX_NAME_CHARS - len(prefix) - len(suffix)
     show_part = show_part[: max(12, budget // 3)].rstrip("._")
@@ -138,7 +143,134 @@ def export_names(position: int, show: str, title: str, ext: str, count: int) -> 
     """Names for an episode's ``count`` files: one plain name, or ``_Part1``.. for split episodes."""
     if count <= 1:
         return [export_filename(position, show, title, ext=ext)]
-    return [export_filename(position, show, title, part=i, ext=ext) for i in range(1, count + 1)]
+    width = len(str(count))
+    return [export_filename(position, show, title, part=i, ext=ext, part_width=width) for i in range(1, count + 1)]
+
+
+# --- splitting long episodes (roadmap P4) --------------------------------------------------------------
+#
+# Split points come from silence detection on the *finished* (ad-free) file. Complete Timeline gaps are
+# not used: their timestamps refer to the source audio before ads were cut out.
+
+SILENCE_NOISE = "-35dB"
+SILENCE_MIN_SECONDS = 0.4
+MIN_PART_SECONDS = 120
+_SILENCE = re.compile(r"silence_(start|end):\s*(-?[\d.]+)")
+
+
+def audio_duration(path: Path) -> float:
+    from mutagen.mp3 import MP3
+    return float(MP3(path).info.length)
+
+
+def parse_silences(ffmpeg_log: str) -> list[tuple[float, float]]:
+    """(start, end) pairs from FFmpeg ``silencedetect`` output."""
+    silences, start = [], None
+    for kind, value in _SILENCE.findall(ffmpeg_log):
+        if kind == "start":
+            start = max(0.0, float(value))
+        elif start is not None:
+            silences.append((start, float(value)))
+            start = None
+    return silences
+
+
+def part_count(duration: float, max_part_seconds: float) -> int:
+    """Fewest equal parts no longer than the maximum, with a small grace margin.
+
+    The grace (2% of the maximum, at most a minute) keeps an episode of exactly or barely over 2 h
+    at a 60-minute maximum in two parts instead of three.
+    """
+    if max_part_seconds <= 0:
+        return 1
+    grace = min(60.0, 0.02 * max_part_seconds)
+    return max(1, math.ceil((duration - grace) / max_part_seconds))
+
+
+def _search_window(ideal_part_seconds: float) -> float:
+    return min(180.0, 0.15 * ideal_part_seconds)
+
+
+def plan_split_points(duration: float, max_part_seconds: float, silences: list[tuple[float, float]]) -> list[float]:
+    """Cut times splitting ``duration`` into equal parts no longer than ``max_part_seconds``.
+
+    Each cut moves to the longest pause within a window around its ideal time (closest wins a tie);
+    with no pause there, it cuts at the ideal time.
+    """
+    count = part_count(duration, max_part_seconds)
+    if count <= 1:
+        return []
+    ideal = duration / count
+    window = _search_window(ideal)
+    points: list[float] = []
+    for k in range(1, count):
+        target = k * ideal
+        lower = max(target - window, (points[-1] if points else 0.0) + MIN_PART_SECONDS)
+        upper = min(target + window, duration - MIN_PART_SECONDS)
+        best = None
+        for start, end in silences:
+            middle = (start + end) / 2
+            if lower <= middle <= upper:
+                key = (round(end - start, 1), -abs(middle - target))
+                if best is None or key > best[0]:
+                    best = (key, middle)
+        point = best[1] if best else min(max(target, lower), upper)
+        points.append(round(point, 3))
+    return points
+
+
+def detect_silences(path: Path, start: float = 0.0, length: float | None = None) -> list[tuple[float, float]]:
+    """Pauses in ``path`` (optionally only within ``start``..``start+length``), in absolute seconds."""
+    import subprocess
+    command = ["ffmpeg", "-hide_banner", "-nostats"]
+    if start > 0:
+        command += ["-ss", f"{start:.3f}"]
+    command += ["-i", str(path)]
+    if length is not None:
+        command += ["-t", f"{length:.3f}"]
+    command += ["-map", "0:a:0", "-af", f"silencedetect=noise={SILENCE_NOISE}:d={SILENCE_MIN_SECONDS}", "-f", "null", "-"]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=settings.FFMPEG_TIMEOUT_SECONDS)
+    if result.returncode != 0:
+        raise RuntimeError(f"Silence detection failed: {result.stderr[-300:]}")
+    return [(a + start, b + start) for a, b in parse_silences(result.stderr)]
+
+
+def split_audio(source: Path, points: list[float], destinations: list[Path]) -> None:
+    """Cut ``source`` at ``points`` into ``destinations`` without re-encoding (MP3 frame accuracy)."""
+    import subprocess
+    bounds = [0.0, *points, None]
+    for index, destination in enumerate(destinations):
+        start, end = bounds[index], bounds[index + 1]
+        command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{start:.3f}", "-i", str(source)]
+        if end is not None:
+            command += ["-t", f"{end - start:.3f}"]
+        command += ["-map", "0:a:0", "-c", "copy", "-map_metadata", "-1", "-f", "mp3", str(destination)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=settings.FFMPEG_TIMEOUT_SECONDS)
+        if result.returncode != 0:
+            raise RuntimeError(f"Splitting failed: {result.stderr[-300:]}")
+
+
+def split_points_for(source: Path) -> list[float]:
+    """Where to cut ``source`` for export, or [] when it is short enough (or splitting is off)."""
+    max_part = (settings.EXPORT_MAX_PART_MINUTES or 0) * 60
+    if max_part <= 0 or source.suffix.lower() != ".mp3":
+        return []
+    try:
+        duration = audio_duration(source)
+    except Exception as exc:  # noqa: BLE001 - an unreadable header means "export whole", not "fail"
+        logger.warning("Cannot read the length of %s, exporting it unsplit: %s", source.name, exc)
+        return []
+    count = part_count(duration, max_part)
+    if count <= 1:
+        return []
+    # Only decode the audio around each ideal cut, not the whole episode.
+    ideal = duration / count
+    window = _search_window(ideal)
+    silences: list[tuple[float, float]] = []
+    for k in range(1, count):
+        begin = max(0.0, k * ideal - window)
+        silences += detect_silences(source, begin, 2 * window)
+    return plan_split_points(duration, max_part, silences)
 
 
 # --- source audio --------------------------------------------------------------------------------
@@ -210,29 +342,40 @@ def _export_one(conn, folder: Path, row) -> None:
     source = published_audio(row["local_filename"])
     position = row["position"] if row["export_status"] in ("exported", "pending", "failed") and row["position"] else _next_position(conn)
     ext = source.suffix.lower() or ".mp3"
-    name = export_filename(position, row["show_title"] or "", row["title"] or "", ext=ext)
     size = source.stat().st_size
     if shutil.disk_usage(folder).free < size + FREE_SPACE_MARGIN_BYTES:
         raise OSError("Not enough free space in the export folder")
 
-    target = _owned_path(folder, name)
-    temporary = folder / f".{name}.partial"
+    points = split_points_for(source)
+    count = len(points) + 1
+    names = export_names(position, row["show_title"] or "", row["title"] or "", ext, count)
+    targets = [_owned_path(folder, name) for name in names]
+    temporaries = [folder / f".{name}.partial" for name in names]
     try:
-        shutil.copyfile(source, temporary)
-        if ext == ".mp3":
-            year = (row["pub_date"] or "")[:4] if row["pub_date"] else None
-            write_tags(temporary, title=row["title"] or name, show=row["show_title"] or "Podcast",
-                       track=position, year=year)
-        with open(temporary, "rb") as handle:
-            os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        if count == 1:
+            shutil.copyfile(source, temporaries[0])
+        else:
+            split_audio(source, points, temporaries)
+        for part, temporary in enumerate(temporaries, start=1):
+            if ext == ".mp3":
+                year = (row["pub_date"] or "")[:4] if row["pub_date"] else None
+                title = row["title"] or names[0]
+                if count > 1:
+                    title = f"{title} (Part {part} of {count})"
+                write_tags(temporary, title=title, show=row["show_title"] or "Podcast", track=position, year=year)
+            with open(temporary, "rb") as handle:
+                os.fsync(handle.fileno())
+        # Every part is ready: only now replace anything in the folder.
+        for temporary, target in zip(temporaries, targets):
+            os.replace(temporary, target)
     finally:
-        if temporary.exists():
-            temporary.unlink()
+        for temporary in temporaries:
+            if temporary.exists():
+                temporary.unlink()
 
-    # A renamed episode (or show) replaces its previous file at the same position.
+    # A renamed, re-split or reprocessed episode replaces its previous files at the same position.
     for old in _files(row):
-        if old != name:
+        if old not in names:
             try:
                 _owned_path(folder, old).unlink(missing_ok=True)
             except ValueError:
@@ -246,7 +389,7 @@ def _export_one(conn, folder: Path, row) -> None:
             bytes=excluded.bytes, duration=excluded.duration, source_processed_at=excluded.source_processed_at,
             error=NULL, attempts=0, exported_at=CURRENT_TIMESTAMP, cleared_at=NULL, updated_at=CURRENT_TIMESTAMP
         """,
-        (ep_id, position, json.dumps([name]), os.path.getsize(target),
+        (ep_id, position, json.dumps(names), sum(os.path.getsize(t) for t in targets),
          int(row["output_duration"] or row["duration"] or 0) or None, row["processed_at"]),
     )
 
@@ -463,6 +606,15 @@ def clear(episode_ids: list[int] | None = None) -> list[int]:
                     "updated_at=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
             conn.commit()
     return [row["episode_id"] for row in rows]
+
+
+def reexport_all() -> int:
+    """Rebuild every exported episode in place (same numbers), e.g. after changing the part length."""
+    with get_db_connection() as conn:
+        count = conn.execute("UPDATE fork_exports SET status='pending', attempts=0, error=NULL, "
+                             "updated_at=CURRENT_TIMESTAMP WHERE status='exported'").rowcount
+        conn.commit()
+    return count
 
 
 def retry_failed() -> int:

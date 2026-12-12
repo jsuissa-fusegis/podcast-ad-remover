@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     EXPORT_ENABLED: bool = Field(True, description="Copy finished episodes into EXPORT_DIR")
     EXPORT_DIR: str | None = Field(None, description="Container path of the export folder; default <DATA_DIR>/openswim_ready")
     EXPORT_HOST_DIR: str | None = Field(None, description="Compose-only host folder mounted at /export; unused by the app")
+    EXPORT_MAX_PART_MINUTES: int = Field(60, ge=0, le=600, description="Split exports longer than this into equal parts at pauses; 0 disables")
 
     
     # Web
