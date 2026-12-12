@@ -267,16 +267,47 @@ from the export folder and the app.
 The headphones' buttons can't skip within a track, so exported episodes longer than an hour are
 split into equal parts at natural pauses. The app's own episode is not changed.
 
-- `EXPORT_MAX_PART_MINUTES` in `.env` sets the maximum part length (default `60`; `0` = never split).
-  It is a target: a cut moves to the longest pause within up to 3 minutes of its ideal point, so a
-  part can run a few minutes over. Lengths at or barely over a multiple (for example exactly 2 h)
-  aren't given an extra part. Run `docker compose up -d` after changing it.
+- **Maximum part length** is set on the OpenSwim page (**Export settings**; default 60 minutes, `0` =
+  never split; `EXPORT_MAX_PART_MINUTES` in `.env` only sets the starting value). It is a target: a
+  cut moves to the longest pause within up to 3 minutes of its ideal point, so a part can run a few
+  minutes over. Lengths at or barely over a multiple (for example exactly 2 h) aren't given an extra
+  part.
 - Parts share the episode's number: `004_Show_-_Title_Part1.mp3`, `…_Part2.mp3` (`Part01` when
   there are ten or more). Their ID3 titles read "Title (Part 1 of 2)".
 - On the OpenSwim page a split episode shows "2 parts" and moves as one row when reordering. The copy
   script copies the parts consecutively.
-- Changing the setting only affects new exports. Choose **Re-export all** on the OpenSwim page to
-  rebuild the folder at the same numbers.
+- Changing a setting only affects new exports. After saving, the page offers to re-export the files
+  already in the folder (or choose **Re-export all** later). Their numbers stay the same.
 - Splitting uses FFmpeg without re-encoding, so there's no quality loss. A 2-hour episode takes about
   15 seconds on a fast desktop, longer on the laptop. If an MP3's length can't be read, it's exported
   whole.
+
+## 11. Export audio: loudness and format
+
+**Export settings** on the OpenSwim page also control how each exported copy sounds. The app's own
+episode and feeds are not changed.
+
+| Setting | Options | Default |
+| --- | --- | --- |
+| Loudness | **Running: −14 LUFS, compressed**, Standard: −16 LUFS, Off | Running |
+| Audio format | **Mono 96 kbps (speech)**, Mono 64 kbps (smaller), Stereo 128 kbps, Original | Mono 96 kbps |
+
+- **Why Running:** outdoors, traffic and footsteps mask quiet speech, and bone conduction has less
+  low-end. Every show comes out at the same level, so you don't reach for the volume buttons between
+  episodes, and gentle compression (3:1 above −20 dB, applied after the level is set) narrows the gap
+  between quiet and loud passages. In testing this cut the loudness range from 18 to about 11 LU. A
+  limiter at about −2 dBFS, applied after the mono downmix, leaves headroom so MP3 encoding can't
+  clip. Gain is capped at ±20 dB, so a very quiet recording may end up a little under the target.
+- **Why mono 96 kbps:** spoken word sounds the same as at higher bitrates. Mono avoids voices panned to
+  one side (the headphones sit on both cheekbones) and uses about 43 MB per hour, versus 90–140 MB
+  for typical podcast files, so copying to the headphones is faster. Pick Stereo 128 kbps for music
+  or audio dramas, or Original to keep the files untouched (with Loudness Off).
+- **Cost:** one or two quick loudness measurements plus a re-encode, about 3 minutes per hour of
+  audio on a fast desktop, so expect roughly 6–10 minutes per hour on the laptop. FFmpeg's own
+  `loudnorm` filter was about 4× slower, so it isn't used. It runs in the background at low priority and never
+  holds up episode processing. Split points are still found on the original audio, so parts break at
+  real pauses.
+
+**Intros and outros are kept.** The app only cuts the categories ticked under **Settings → Podcast
+defaults → Remove content**, and intros and outros are off by default. Check that **Intros** and
+**Outros** are unticked there, and on any podcast with its own settings.
