@@ -1,7 +1,7 @@
 """Fork (roadmap P2): OpenSwim export page and actions."""
 import asyncio
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 
 from app.core import openswim_export
@@ -123,3 +123,47 @@ async def openswim_add_episode(episode_id: int, user=Depends(require_auth)):
         raise HTTPException(422, str(exc)) from None
     result = await asyncio.to_thread(openswim_export.sync)
     return {"status": "ok", **result}
+
+
+@router.post("/api/openswim/uploads")
+async def openswim_upload(files: list[UploadFile] = File(...), kind: str = Form(...), name: str = Form(""),
+                          user=Depends(require_admin)):
+    """Add your own audio files: ``podcast`` = remove ads first, ``clean`` = straight to the folder."""
+    from app.core import uploads
+    if kind not in uploads.UPLOAD_KINDS:
+        raise HTTPException(422, "Choose whether the files need ads removed or are already clean")
+    staged, errors = [], []
+    try:
+        for upload in files:
+            path = None
+            try:
+                path = await asyncio.to_thread(uploads.save_stream, upload.file.read, upload.filename or "")
+                meta = await asyncio.to_thread(uploads.read_metadata, path, upload.filename or path.name)
+                meta["_path"] = path
+                staged.append(meta)
+            except uploads.UploadError as exc:
+                errors.append(str(exc))
+                if path is not None:
+                    path.unlink(missing_ok=True)
+            finally:
+                await upload.close()
+        if not staged:
+            raise HTTPException(422, "; ".join(errors) or "No files received")
+        ordered = uploads.sort_uploads(staged)
+        show = name.strip() or ordered[0]["album"] or ordered[0]["artist"] or ""
+        owner = getattr(user, "id", None)
+        subscription_id = await asyncio.to_thread(
+            uploads.upload_subscription, kind, show, owner if owner and owner > 0 else None)
+        created = []
+        for index, meta in enumerate(ordered):
+            try:
+                episode_id = await asyncio.to_thread(
+                    uploads.add_upload, meta["_path"], meta, kind=kind, subscription_id=subscription_id,
+                    order_index=index)
+                created.append({"episode_id": episode_id, "title": meta["title"]})
+            except uploads.UploadError as exc:
+                errors.append(str(exc))
+    finally:
+        for meta in staged:
+            meta["_path"].unlink(missing_ok=True)  # already moved when stored; removes leftovers only
+    return {"status": "ok", "kind": kind, "subscription_id": subscription_id, "created": created, "errors": errors}

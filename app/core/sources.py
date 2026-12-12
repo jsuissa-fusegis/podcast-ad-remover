@@ -219,6 +219,9 @@ def get_source_adapter(source_type: str) -> SourceAdapter:
         return RSS_SOURCE_ADAPTER
     if source_type in YOUTUBE_SOURCE_ADAPTER.source_types:
         return YOUTUBE_SOURCE_ADAPTER
+    if source_type == "upload":  # fork: your own uploaded files (app/core/uploads.py)
+        from app.core.uploads import UPLOAD_SOURCE_ADAPTER
+        return UPLOAD_SOURCE_ADAPTER
     raise ValueError(f"Unsupported subscription source type: {source_type}")
 
 

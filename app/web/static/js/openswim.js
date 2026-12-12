@@ -45,6 +45,44 @@
     }
     window.openswimAction = openswimAction;
 
+    // --- Uploads (your own files) ---------------------------------------------------------------------
+    async function uploadFiles(form) {
+        const files = form.elements.files.files;
+        if (!files || !files.length) { appToast('Choose one or more audio files first.', {type: 'error'}); return false; }
+        const body = new FormData();
+        for (const file of files) body.append('files', file);
+        body.append('kind', form.querySelector('input[name="kind"]:checked')?.value || 'podcast');
+        body.append('name', form.elements.name.value || '');
+        const status = document.getElementById('upload-status');
+        const button = form.querySelector('button[type="submit"]');
+        if (button) button.disabled = true;
+        if (status) status.textContent = `Uploading ${files.length} file(s)…`;
+        try {
+            const response = await fetch('/api/openswim/uploads', {method: 'POST', headers: {Accept: 'application/json'}, body});
+            let data;
+            try { data = await response.json(); } catch { throw new Error('Unexpected response. Reload and try again.'); }
+            if (!response.ok) throw new Error(data.detail || `Upload failed (${response.status})`);
+            const next = data.kind === 'clean' ? 'They will appear in the folder shortly.' : 'Ads are being removed; they join the folder when done.';
+            appToast(`Added ${data.created.length} file(s). ${next}${data.errors.length ? ' Skipped: ' + data.errors.join('; ') : ''}`,
+                {type: data.errors.length ? 'error' : 'success', timeout: 10000});
+            form.reset();
+            if (status) status.textContent = '';
+            return data;
+        } catch (error) {
+            appToast(error.message, {type: 'error'});
+            if (status) status.textContent = '';
+            return false;
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+    window.openswimUploadFiles = uploadFiles;
+    document.addEventListener('submit', event => {
+        if (event.target.id !== 'upload-form') return;
+        event.preventDefault();
+        uploadFiles(event.target);
+    });
+
     // --- Export settings (fork roadmap P5) ---------------------------------------------------------
     async function saveExportSettings(form) {
         const values = {

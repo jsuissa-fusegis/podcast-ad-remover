@@ -34,7 +34,7 @@ If an old Gemini environment variable contains comma-separated keys, only its fi
 | `BASE_URL` | Public URL for the RSS feeds | `http://localhost:8000` |
 | `COOKIE_SECURE` | Set session cookies as HTTPS-only. Use `true` behind HTTPS. | `false` |
 | `TRUST_PROXY_HEADERS` | Trust `CF-Connecting-IP`, `X-Forwarded-For`, and `X-Real-IP` for login rate limits, IP allowlists, and listen tracking. Only enable behind a reverse proxy that strips client-supplied copies of these headers. | `false` |
-| `MAX_FEED_BYTES` | Maximum RSS feed fetch size in bytes. | `10485760` |
+| `MAX_FEED_BYTES` | Maximum RSS feed fetch size in bytes. The fork raises the default to 64 MB because some long-running shows publish 30+ MB feeds. | `67108864` (fork; upstream `10485760`) |
 | `MAX_DOWNLOAD_BYTES` | Maximum episode download size in bytes. | `1572864000` |
 | `MIN_FREE_SPACE_BYTES` | Minimum free disk space to preserve before/during downloads. | `1073741824` |
 | `FFMPEG_TIMEOUT_SECONDS` | Maximum time allowed for one FFmpeg or FFprobe operation before the episode fails/retries instead of holding the queue indefinitely. | `7200` |

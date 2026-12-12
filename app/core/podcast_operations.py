@@ -28,7 +28,8 @@ def discover_history(url):
         size += len(raw)
         if size > 50 * 1024 * 1024:
             raise ValueError('History exceeds the 50 MiB discovery limit; nothing was queued.')
-        parsed = feedparser.parse(raw)
+        from app.core.feed import parse_feed_bytes  # fork: fast parse for very large feeds
+        parsed = parse_feed_bytes(raw)
         if parsed.bozo or not parsed.feed.get('title'):
             raise ValueError('The source did not return a valid podcast feed.')
         for item in FeedManager.episodes_from_parsed(parsed):
