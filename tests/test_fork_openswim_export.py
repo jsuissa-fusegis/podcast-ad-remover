@@ -340,3 +340,108 @@ def test_order_api_and_page(client, library):
     assert client.post("/api/openswim/order", json={"episode_ids": [1]}).status_code == 409
     page = client.get("/openswim").text
     assert page.index("Ep 1: Rome?") < page.index("Ep 2 — Vikings")
+
+
+# --- P4: splitting long episodes ----------------------------------------------------------------------
+
+def test_parse_silences_from_ffmpeg_log():
+    log = ("[silencedetect @ 0x1] silence_start: -0.01\n[silencedetect @ 0x1] silence_end: 1.5 | silence_duration: 1.5\n"
+           "noise\n[silencedetect @ 0x1] silence_start: 140.2\n[silencedetect @ 0x1] silence_end: 143.1 | silence_duration: 2.9\n"
+           "[silencedetect @ 0x1] silence_start: 299.0\n")  # unterminated at end of file: ignored
+    assert ox.parse_silences(log) == [(0.0, 1.5), (140.2, 143.1)]
+
+
+def test_plan_split_points():
+    hour = 3600
+    assert ox.plan_split_points(3000, hour, []) == []           # short enough
+    assert ox.plan_split_points(5400, 0, []) == []              # splitting off
+    assert ox.plan_split_points(5400, hour, []) == [2700.0]     # 90 min -> 2 x 45, no pauses: ideal point
+    silences = [(2600, 2601), (2750, 2753), (2690, 2690.5), (3100, 3110)]  # last is outside the 3-min window
+    assert ox.plan_split_points(5400, hour, silences) == [2751.5]          # longest pause near the target
+    assert ox.plan_split_points(9000, hour, []) == [3000.0, 6000.0]        # 150 min -> 3 x 50
+    points = ox.plan_split_points(4 * hour + 120, hour, [(1000, 1010)])
+    assert len(points) == 4 and points == sorted(points)
+    # Grace margin: exactly or barely over 2 h stays two parts of ~60 min, not three of 40.
+    assert ox.part_count(7200.03, hour) == 2 and ox.part_count(7250, hour) == 2
+    assert ox.part_count(7300, hour) == 3 and ox.part_count(3600, hour) == 1 and ox.part_count(3700, hour) == 2
+    assert ox.plan_split_points(7200.03, hour, []) == [3600.015]
+
+
+def test_part_names_sort_with_ten_or_more_parts():
+    names = ox.export_names(7, "Show", "Long", ".mp3", 12)
+    assert names[0] == "007_Show_-_Long_Part01.mp3" and names[-1] == "007_Show_-_Long_Part12.mp3"
+    assert names == sorted(names)
+    assert ox.export_names(7, "Show", "Long", ".mp3", 3)[1] == "007_Show_-_Long_Part2.mp3"
+
+
+def test_unreadable_audio_length_exports_unsplit(library, monkeypatch):
+    monkeypatch.setattr(settings, "EXPORT_MAX_PART_MINUTES", 1)
+    monkeypatch.setattr(ox, "audio_duration", lambda path: (_ for _ in ()).throw(ValueError("bad header")))
+    assert ox.sync()["exported"] == 2
+    assert all("_Part" not in name for name in os.listdir(library))
+
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg not installed")
+
+
+def _tone_with_pauses(path: Path, seconds: int, pauses: list[tuple[float, float]]):
+    mute = "*".join(f"not(between(t,{a},{b}))" for a, b in pauses) or "1"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"aevalsrc=exprs='0.4*sin(2*PI*440*t)*{mute}':s=22050:d={seconds}",
+                    "-ac", "1", "-c:a", "libmp3lame", "-q:a", "9", str(path)], check=True)
+
+
+@needs_ffmpeg
+def test_long_episode_is_split_at_the_pause_and_rebuilt_when_the_setting_changes(library, monkeypatch):
+    source = Path(settings.PODCASTS_DIR) / "cafe/episode-2/attempt-a/processed.mp3"
+    # 5 minutes; ideal cut at 150 s; a long pause at 140-143 s beats a short one at 160 s.
+    _tone_with_pauses(source, 300, [(140, 143), (160, 160.5)])
+    monkeypatch.setattr(settings, "EXPORT_MAX_PART_MINUTES", 3)
+    ox.sync()
+    files = json.loads(rows()[2]["files"])
+    assert files == ["001_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part1.mp3",
+                     "001_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part2.mp3"]
+    first, second = (library / name for name in files)
+    assert abs(ox.audio_duration(first) - 141.5) < 0.5
+    assert abs(ox.audio_duration(first) + ox.audio_duration(second) - 300) < 0.5
+    assert str(ID3(first)["TIT2"]) == "Ep 2 — Vikings (Part 1 of 2)"
+    assert str(ID3(second)["TIT2"]) == "Ep 2 — Vikings (Part 2 of 2)" and str(ID3(second)["TRCK"]) == "1"
+    assert rows()[2]["bytes"] == first.stat().st_size + second.stat().st_size
+    # Episode 1 (fake bytes, unreadable length) stays whole.
+    assert json.loads(rows()[1]["files"]) == ["002_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]
+
+    # Reordering renames every part.
+    ox.reorder([1, 2])
+    assert sorted(os.listdir(library)) == ["001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3",
+                                           "002_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part1.mp3",
+                                           "002_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part2.mp3"]
+    assert str(ID3(library / "002_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part2.mp3")["TRCK"]) == "2"
+
+    # Turning splitting off and re-exporting replaces the parts with one file at the same number.
+    monkeypatch.setattr(settings, "EXPORT_MAX_PART_MINUTES", 0)
+    assert ox.reexport_all() == 2
+    ox.sync()
+    assert sorted(os.listdir(library)) == ["001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3",
+                                           "002_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3"]
+    assert abs(ox.audio_duration(library / "002_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3") - 300) < 0.5
+
+
+@needs_ffmpeg
+def test_split_without_pauses_cuts_at_equal_lengths(library, monkeypatch):
+    source = Path(settings.PODCASTS_DIR) / "cafe/episode-2/attempt-a/processed.mp3"
+    _tone_with_pauses(source, 400, [])
+    monkeypatch.setattr(settings, "EXPORT_MAX_PART_MINUTES", 3)  # 400 s -> 3 parts of ~133 s
+    ox.sync()
+    parts = [library / name for name in json.loads(rows()[2]["files"])]
+    assert len(parts) == 3
+    for part in parts:
+        assert abs(ox.audio_duration(part) - 133.3) < 1.0
+
+
+def test_reexport_endpoint_and_page_note(client, library):
+    client.post("/api/openswim/sync")
+    page = client.get("/openswim").text
+    assert 'data-openswim-action="reexport"' in page and "longer than 60 minutes are split" in page
+    response = client.post("/api/openswim/reexport").json()
+    assert response["requeued"] == 2 and response["exported"] == 2
+    assert sorted(os.listdir(library)) == [V1, R2]

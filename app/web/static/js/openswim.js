@@ -18,6 +18,10 @@
             if (action === 'sync') {
                 const data = await openswimRequest('/api/openswim/sync');
                 appToast(`${data.exported} exported; ${data.failed} failed.`, {type: data.failed ? 'error' : 'success'});
+            } else if (action === 'reexport') {
+                if (!await appConfirm('Rebuild every file in the OpenSwim folder at its current number? Use this after changing the part length.')) return false;
+                const data = await openswimRequest('/api/openswim/reexport');
+                appToast(`${data.exported} re-exported; ${data.failed} failed.`, {type: data.failed ? 'error' : 'success'});
             } else if (action === 'retry') {
                 const data = await openswimRequest('/api/openswim/retry');
                 appToast(`${data.exported} exported; ${data.failed} still failing.`, {type: data.failed ? 'error' : 'success'});

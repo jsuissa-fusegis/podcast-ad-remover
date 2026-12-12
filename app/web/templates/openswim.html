@@ -9,6 +9,7 @@
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="button" class="btn-primary" data-openswim-action="sync">Export now</button>
+      {% if items %}<button type="button" class="btn-secondary" data-openswim-action="reexport">Re-export all</button>{% endif %}
       {% if summary.failed %}<button type="button" class="btn-secondary" data-openswim-action="retry">Retry failed ({{ summary.failed }})</button>{% endif %}
       {% if items %}<button type="button" class="btn-danger" data-openswim-action="clear-all">Clear folder…</button>{% endif %}
     </div>
@@ -29,6 +30,8 @@
       {% if summary.pending %} · {{ summary.pending }} waiting{% endif %}
       {% if summary.missing %} · <span class="text-caution">{{ summary.missing }} missing from the folder</span>{% endif %}
     </p>
+    <p class="text-text-muted">{% if max_part_minutes %}Episodes longer than {{ max_part_minutes }} minutes are split into equal parts at natural pauses
+      (EXPORT_MAX_PART_MINUTES in .env; choose <strong>Re-export all</strong> after changing it).{% else %}Long episodes are not split (EXPORT_MAX_PART_MINUTES=0).{% endif %}</p>
   </section>
 
   <section class="card p-5 space-y-2 text-sm" id="copy-to-headphones">
@@ -65,7 +68,7 @@
           <td class="px-6 py-3 font-mono text-text-muted" data-position-cell>{{ '%03d'|format(item.position or 0) }}</td>
           <td class="px-6 py-3">
             <div class="font-semibold text-text-primary">{{ item.title }}</div>
-            <div class="text-xs text-text-muted">{{ item.show_title }}{% if item.pub_date %} · {{ item.pub_date|local_time('date') }}{% endif %}</div>
+            <div class="text-xs text-text-muted">{{ item.show_title }}{% if item.pub_date %} · {{ item.pub_date|local_time('date') }}{% endif %}{% if item.files|length > 1 %} · <span class="text-link font-semibold">{{ item.files|length }} parts</span>{% endif %}</div>
             {% for name in item.files %}<div class="text-xs font-mono text-text-muted break-all">{{ name }}</div>{% endfor %}
             {% if item.status == 'failed' and item.error %}<div class="text-xs text-danger">{{ item.error }}</div>{% endif %}
           </td>

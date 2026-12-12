@@ -40,6 +40,7 @@ async def openswim_page(request: Request, user=Depends(require_admin)):
         "items": items, "summary": _summary(items), "folder": _folder_status(),
         "host_dir": settings.EXPORT_HOST_DIR or "./data/openswim_ready",
         "enabled": openswim_export.enabled(), "format_duration": format_duration,
+        "max_part_minutes": settings.EXPORT_MAX_PART_MINUTES,
     })
 
 
@@ -49,6 +50,14 @@ async def openswim_sync(user=Depends(require_admin)):
     if result.get("skipped"):
         raise HTTPException(409, f"Export skipped: {result['skipped']}")
     return {"status": "ok", **result}
+
+
+@router.post("/api/openswim/reexport")
+async def openswim_reexport(user=Depends(require_admin)):
+    """Rebuild all exports at their current numbers (for example after changing EXPORT_MAX_PART_MINUTES)."""
+    count = await asyncio.to_thread(openswim_export.reexport_all)
+    result = await asyncio.to_thread(openswim_export.sync)
+    return {"status": "ok", "requeued": count, **result}
 
 
 @router.post("/api/openswim/retry")
