@@ -5,6 +5,7 @@
 ### Fork (jsuissa-fusegis)
 
 - Add `CLAUDE.md` with fork-specific agent guidance: no Docker Hub publishing, `dev` as the deploy branch, Windows Docker Desktop update steps and local verification environment.
+- Add root `ROADMAP.md` for fork priorities: episode picker, OpenSwim export folder and ordering, long-episode splitting, and security/reliability work.
 - Update the dev-only `undici` dependency (via jsdom) from 8.10.2 to 8.14.1 to clear new npm advisories.
 
 ## 2.1.1 - 2026-10-17

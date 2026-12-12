@@ -18,6 +18,8 @@ the fork rules below override it.
   which have onboard storage and appear as a USB drive. They play local files only: no RSS, no
   streaming. Features that make episodes easy to copy over (friendly filenames, ID3 tags, folder
   exports, file size and bitrate) matter more here than they do upstream.
+- **Fork roadmap:** root `ROADMAP.md` tracks and prioritizes fork work. Update its status boxes
+  when items ship. Upstream's `Documentation/ROADMAP.md` stays unchanged.
 - **Development machine:** this WSL2 Ubuntu checkout. Commit and push from here. The laptop runs
   `git pull`.
 
