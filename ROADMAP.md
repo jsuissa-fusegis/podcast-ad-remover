@@ -97,26 +97,33 @@ and the export can be rebuilt from published audio at any time.
 
 ## P2: Export folder and file naming
 
-- [ ] **Export directory on the Windows machine.** Add an `EXPORT_DIR` env var (for example
-  `/export`), bind-mounted in `docker-compose.yml` to a Windows folder of your choice (for example
-  `C:\Users\<you>\OpenSwim`), defaulting to `data/openswim_ready/`. Validate it the way
-  `MEDIA_DIR` is validated, never write outside it, and never delete anything in it that the app
-  didn't create.
-- [ ] **Post-processing export hook.** After an episode publishes successfully, copy its MP3 into
-  the export folder. Track each exported file in a new table (`exports`: episode, part, position,
-  filename, created/transferred timestamps) with a backward-compatible migration. Exporting must
-  never block or fail publication. Failures go into a retryable state that the UI shows.
-- [ ] **FAT32-safe sequential filenames.** Use the pattern `NNN_Show_-_Episode_Title.mp3` (with a
-  `_PartN` suffix when split): zero-padded to 3 digits, special characters removed (`\/:*?"<>|`),
-  ASCII-folded, length-capped (keep the full name well under 255 characters; ~80 is friendlier for
-  the device). New exports get the next number in sequence; P3 can renumber everything. The device
-  ignores filenames for order (P0), so the numbers are for people and for the copy script's sort
-  order.
-- [ ] **Write ID3 tags on the export copy.** Set title, artist/album = show, track number = position,
-  and optionally embedded artwork. Even if the headphones ignore tags, it helps when browsing the
-  files on a PC.
-- [ ] **Delete after transfer.** Add a **Mark transferred / clear** action that removes exported
-  files (export copies only, never published audio) and records the transfer date.
+*Shipped 2026-12-12 on `fork/p2-openswim-export`.* Usage is in `Documentation/WINDOWS_LAPTOP.md` §8.
+
+- [x] **Export directory on the Windows machine.** `EXPORT_HOST_DIR` (`.env`, compose-only) is
+  bind-mounted at `/export` (`EXPORT_DIR`), defaulting to `.\data\openswim_ready`. `EXPORT_ENABLED`
+  turns exporting off. `check_export_dir` refuses folders that overlap the data folder, db, podcasts,
+  feeds, artwork, models, backups, runtimes or `MEDIA_DIR`. Only filenames recorded by the app are
+  deleted, and only directly inside the folder.
+- [x] **Post-processing export hook.** The processor loop calls `openswim_export.sync()` every ~10 s:
+  completed episodes with finished publication are copied, in completion order (a temporary file,
+  then tags, fsync and an atomic rename). State is kept in `fork_exports` (migration
+  `20261212_fork_0002_openswim_export`): `pending`/`exported`/`failed`/`cleared`. Reprocessing
+  re-exports at the same number; cleared episodes are not re-exported unless processed again.
+  Failures are retried 3 times automatically, then wait for **Retry failed**. Exporting never blocks
+  or fails processing.
+- [x] **FAT32-safe sequential filenames.** `NNN_Show_-_Episode_Title.mp3`, ASCII-folded, with
+  `\/:*?"<>|` and control characters removed, capped at 100 characters, `_PartN` supported for P4.
+  Numbers restart at 001 once the folder is cleared.
+- [x] **Write ID3 tags on the export copy.** Uses `mutagen` (now declared in `requirements.txt`;
+  it was already pinned as a yt-dlp dependency). Sets title, artist and album (the show), track
+  number, year and genre. Embedded artwork is **deferred**.
+- [x] **Delete after transfer.** The OpenSwim page offers **Remove** (one episode) and **Clear
+  folder…** (all, with confirmation), recording `cleared_at`. **Add to OpenSwim folder** on an
+  episode's ⋮ menu re-adds one.
+- [ ] **Embedded artwork in tags.** *Deferred.* The headphones have no screen. Only useful when
+  browsing files on a PC.
+- [ ] **Orphaned copies after deleting a whole podcast.** *Deferred, minor.* Rows disappear from
+  the page with the episode, but their files stay in the folder until removed by hand.
 
 ## P3: Order interface ("Headphones" page)
 
@@ -203,6 +210,7 @@ and the export can be rebuilt from published audio at any time.
 | 2026-12-11 | Fork roadmap lives in root `ROADMAP.md`; upstream `Documentation/ROADMAP.md` is left untouched. |
 | 2026-12-11 | Splitting, naming and ordering apply to an export copy; published feed audio is unchanged. |
 | 2026-12-11 | Raised upstream's `filelock<4` cap to `<5` to take the 4.3.0 security fix (no 3.x fix exists). Revisit if upstream merges change the cap. |
+| 2026-12-12 | P2 exports from the processor loop's sync step (one hook line in upstream code) instead of inside publication. Copies are independent of retention. Tags use `mutagen`, not FFmpeg, so they are testable without FFmpeg. |
 | 2026-12-12 | P1 resume point comes from `processing_history` (durable, never cleaned) plus an optional manual marker in a fork-only table; fork migrations live in `app/infra/fork_migrations.py`. |
 | 2026-12-12 | The OpenSwim Pro plays in copy order, so P3 includes a required in-order copy-to-device script. Filename numbers alone are not enough. |
 | 2026-12-11 | Recommended build order is P0 → P1 → P2 → P3 → P4. The split (P4) depends on the export pipeline (P2) existing. |
