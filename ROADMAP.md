@@ -58,10 +58,15 @@ and the export can be rebuilt from published audio at any time.
   takes an online DB snapshot, copies the data folder additively, can optionally copy `.env`, and
   prunes only its own snapshots. Still to do on the laptop: choose a destination disk and register
   the nightly task (the command is in the script header).
-- [~] **Tune processing for the laptop CPU.** Guidance is in `Documentation/WINDOWS_LAPTOP.md` §4
-  (`.wslconfig` memory and CPUs, Whisper model, jobs and threads, unloading the model, CUDA). Still
-  to do: share the laptop's CPU, RAM and GPU, benchmark one ~60-minute episode and record the result
-  here.
+- [~] **Tune processing for the laptop CPU.** *(settings 2026-12-11)* Laptop: i7 10th-gen U-series
+  (assumed i7-10710U, 6C/12T), 16 GB RAM and Intel UHD graphics, so **no CUDA**. Recommended
+  settings are in `Documentation/WINDOWS_LAPTOP.md` §4: WSL 8 GB / 8 CPUs, `base` model, `int8`
+  precision, 1 concurrent episode, 6 Whisper threads, unload when idle. Still to do: benchmark one
+  ~60-minute episode on the laptop. **Result:** _not yet measured_.
+- [x] **Fix startup crash from the `PAR_BIND_ADDRESS` key in `.env`.** *(2026-12-11)* Settings
+  reads the bind-mounted `/app/.env` and forbids unknown keys, so the new compose-only variable
+  crashed startup (connection refused on :8000). It is now declared in `Settings`, and
+  `tests/test_env_example.py` checks that every `env.example` key loads.
 
 ## P1: Episode picker (iTunes-style list)
 
@@ -74,6 +79,11 @@ and the export can be rebuilt from published audio at any time.
     single episode (with `is_manual_download`). So this is mostly a new view and query, not a new
     pipeline.
   - Sort by `pub_date` ascending by default, with a toggle for newest first.
+- [ ] **Keep hand-picked episodes.** Episodes processed by hand are "manual downloads", and
+  `cleanup_old_episodes` deletes them after `manual_retention_days` (default **14**). Hand-pick mode
+  should default to keeping them (for example a fork default of 0 = keep forever, or setting
+  `keep_whole_show`). The "hide older than the last processed" marker must survive that cleanup:
+  store it durably per podcast instead of deriving it from `status='completed'`.
 - [ ] **Hand-pick mode.** Set the latest-episode window to `0` (globally or per podcast) so nothing
   downloads automatically. Then use per-row **Download & clean** buttons and multi-select **Process
   selected**. Use bounded batch sizes so a large selection doesn't overload the queue.

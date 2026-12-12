@@ -60,28 +60,51 @@ Never forward port 8000 on your router. For remote access, see the reverse-proxy
 
 Transcription runs on the CPU and is the slow step.
 
-- **Docker Desktop memory.** WSL 2 gets a share of RAM by default. To set it explicitly, create
-  `%UserProfile%\.wslconfig`:
+### Recommended settings for this laptop
 
-  ```ini
-  [wsl2]
-  # Roughly half of the laptop's RAM
-  memory=8GB
-  # Leave a couple of cores for Windows
-  processors=4
-  ```
+The laptop is an Intel Core i7 10th-gen U-series at 1.1 GHz base (assumed to be the
+**i7-10710U: 6 cores / 12 threads**), with 16 GB RAM and Intel UHD graphics.
 
-  Then run `wsl --shutdown` and restart Docker Desktop.
-- **Whisper model** (Settings → Transcription): `base` is the default and fast. `small` is more
-  accurate on noisy or accented speech but roughly 2–3× slower on CPU. Ad detection works from the
-  transcript, so `base` is usually enough. Try `small` only if cuts look wrong.
-- **Concurrency and threads** (Settings → System): on a 4-core laptop, use 1 processing job and
-  Whisper threads ≈ the cores given to WSL. More parallel jobs on a small CPU mostly add RAM use.
-- Turn on **unload Whisper after job** if the laptop is used for other things while PAR is idle.
-- **NVIDIA GPU?** If the laptop has one, see [CUDA.md](CUDA.md). It's optional and experimental,
-  and needs GPU access in Docker Desktop.
-- **Benchmark:** process one ~60-minute episode and note the transcription time in the episode's
-  processing report. Record what works in the fork's `CLAUDE.md`.
+| Where | Setting | Value | Why |
+| --- | --- | --- | --- |
+| `%UserProfile%\.wslconfig` | `memory` / `processors` | `8GB` / `8` | Leaves half the RAM and 4 threads for Windows. |
+| Settings → Transcription | Model | `base` (default) | Ads are found from the transcript; `base` is usually accurate enough and much faster than `small` on a U-series CPU. |
+| Settings → Transcription | CPU precision | `int8` | Faster and uses less RAM than the default `float32`, with a small accuracy cost. Switch back if transcripts look worse. |
+| Settings → Transcription | Device | CPU | Intel UHD graphics can't run CUDA; GPU acceleration is NVIDIA-only. |
+| Settings → System | Concurrent downloads | `1` | This is the number of episodes **processed** at once. Parallel jobs would just compete for 6 cores. |
+| Settings → System | Transcription CPU threads | `6` | One per physical core. Hyperthreads add little for Whisper. |
+| Settings → System | FFmpeg threads | `0` (auto) | FFmpeg work is short compared with transcription. |
+| Settings → System | Unload transcription model when idle | On | Frees the model's memory when nothing is queued. |
+
+`.wslconfig` (create it in your Windows user folder, then run `wsl --shutdown` and restart Docker
+Desktop):
+
+```ini
+[wsl2]
+# Half of the laptop's 16 GB
+memory=8GB
+# 8 of 12 threads; leaves room for Windows
+processors=8
+```
+
+Other tips:
+
+- U-series chips slow down under sustained load. Process episodes while the laptop is **plugged
+  in**, with Windows power mode set to **Best performance**.
+- **Benchmark:** process one ~60-minute episode and note the transcription time from the
+  processing report. Record it in root `ROADMAP.md` (P0) so later decisions, such as trying
+  `small`, use real numbers.
+
+### Don't lose hand-picked episodes to retention
+
+Episodes you process by hand count as **manual downloads**, and the app **deletes them 14 days
+after processing** by default. Before processing anything you care about, either:
+
+- Raise **Days to keep manual downloads** in the podcast defaults (Settings → podcast defaults →
+  Retention) or per podcast (Downloads tab), or
+- Turn on **Keep whole show** for that podcast to exempt it from automatic cleanup.
+
+The OpenSwim export (roadmap P2) will keep its own copies, so this matters most until that ships.
 
 ## 5. Backups
 
