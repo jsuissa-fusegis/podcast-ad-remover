@@ -4,7 +4,9 @@ services:
     image: jdcb4/podcast-ad-remover:local
     restart: unless-stopped
     ports:
-      - '8000:8000'
+      # Fork: listen on localhost only by default. Set PAR_BIND_ADDRESS=0.0.0.0 in .env to
+      # reach the UI from other devices on your network (turn on dashboard login first).
+      - '${PAR_BIND_ADDRESS:-127.0.0.1}:8000:8000'
     volumes:
       - ./data:/data
       - .:/app

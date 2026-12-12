@@ -1,0 +1,22 @@
+# Fork: keep text files LF in the working tree on every OS. The Windows laptop bind-mounts the
+# checkout into a Linux container, so CRLF conversion from core.autocrlf would leak into it.
+* text=auto eol=lf
+
+# PowerShell scripts run on Windows only; CRLF keeps them friendly to Windows editors.
+*.ps1 text eol=crlf
+
+# Binary assets
+*.mp3 binary
+*.m4a binary
+*.ogg binary
+*.wav binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.db binary
