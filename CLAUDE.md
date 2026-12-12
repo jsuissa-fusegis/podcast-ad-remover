@@ -134,8 +134,7 @@ To update:
 
 ```powershell
 git pull
-docker compose up -d --build   # rebuild for Dockerfile/requirements changes
-docker compose restart         # enough for Python/template-only changes
+docker compose up -d --build --force-recreate   # always: restarts the app on new code and .env
 ```
 
 - The fork's `docker-compose.yml` publishes port 8000 on `${PAR_BIND_ADDRESS:-127.0.0.1}`, so the
@@ -143,7 +142,9 @@ docker compose restart         # enough for Python/template-only changes
   default.
 - `docker-compose.yml` bind-mounts the checkout (`.:/app`) and `./data:/data`. Code from `git pull`
   is live after a restart, and data persists in `.\data` beside the checkout. Uvicorn runs without
-  `--reload`, so a restart is required.
+  `--reload`, so a restart is required. A plain `up -d` or `up -d --build` does **not** restart when the
+  image is unchanged, leaving old Python serving new templates (500 errors). When telling the user how
+  to update, always give `--force-recreate`.
 - Do not use `docker-compose.prod.yml` for the fork: it pulls Joe's published image, not this code.
 - Keep `SESSION_SECRET_KEY` the same across updates. Back up `.\data` before upgrades that migrate
   the schema (`Documentation/RECOVERY.md`).

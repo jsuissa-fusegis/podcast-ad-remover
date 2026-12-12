@@ -31,12 +31,14 @@ upstream's published image).
 
 ```powershell
 git pull
-docker compose up -d --build   # always safe; needed when Dockerfile/requirements change
+docker compose up -d --build --force-recreate
 ```
 
-`docker compose restart` is enough for Python/template-only changes, because the checkout is
-bind-mounted into the container. Run a backup (section 5) before pulling changes that mention a
-database migration in `Documentation/CHANGELOG.md`.
+Always use this pair. `--force-recreate` restarts the app even when nothing about the container
+changed. The code is bind-mounted, so a plain `docker compose up -d` (or `--build` alone) can leave
+the **old code running** against new page templates, which shows up as a 500 error on the changed
+pages. It also applies `.env` edits. Your data in `.\data` is untouched. Run a backup (section 5)
+before pulling changes that mention a database migration in `Documentation/CHANGELOG.md`.
 
 The repository's `.gitattributes` keeps files LF, so Git's `core.autocrlf` setting on Windows
 can't put CRLF line endings into the Linux container.
@@ -50,13 +52,13 @@ To use it from your phone or another PC:
 
 1. Open **Settings** and turn on dashboard login. Create a strong admin password first.
 2. Set `PAR_BIND_ADDRESS=0.0.0.0` and `BASE_URL=http://<laptop-ip>:8000` in `.env`.
-3. Run `docker compose up -d`. Allow port 8000 through Windows Firewall on **Private** networks
+3. Run `docker compose up -d --force-recreate`. Allow port 8000 through Windows Firewall on **Private** networks
    only.
 
 **Private feeds:** keep `ALLOW_PRIVATE_FEEDS=false` in `.env` (the fork's default) unless you
 subscribe to a feed hosted on your own network. It stops a feed or its redirects from making the app
 contact devices on your home network. If your `.env` predates this, change `true` to `false` and run
-`docker compose up -d`.
+`docker compose up -d --force-recreate`.
 
 **API spending:** every processed episode makes paid calls to your analysis provider. Set a monthly
 budget or spending cap in that provider's account.
@@ -201,7 +203,7 @@ headphone-friendly names:
 ```
 
 - **Where:** by default `.\data\openswim_ready` inside the checkout. To use another Windows folder,
-  set it in `.env` and run `docker compose up -d`:
+  set it in `.env` and run `docker compose up -d --force-recreate`:
 
   ```
   EXPORT_HOST_DIR=C:\Users\<you>\OpenSwim
@@ -344,5 +346,5 @@ Some long-running shows publish huge feeds. The Tim Ferriss Show's is about 30 M
 which exceeded the original 10 MB limit, so adding it failed. The fork's default is now 64 MB.
 
 **If you created `.env` before this change, edit it:** set `MAX_FEED_BYTES=67108864`, then run
-`docker compose up -d`. Adding a feed this size takes about a minute, because the feed is downloaded
+`docker compose up -d --force-recreate`. Adding a feed this size takes about a minute, because the feed is downloaded
 and read twice; please wait for it.
