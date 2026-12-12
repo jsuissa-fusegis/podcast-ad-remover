@@ -220,6 +220,9 @@ app.include_router(web_router.router)
 # Fork (roadmap P1): episode picker resume-point endpoints.
 from app.web.episode_picker import router as episode_picker_router  # noqa: E402
 app.include_router(episode_picker_router)
+# Fork (roadmap P2): OpenSwim export page and actions.
+from app.web.openswim import router as openswim_router  # noqa: E402
+app.include_router(openswim_router)
 
 # Mount static files
 app.mount("/feeds", StaticFiles(directory=settings.FEEDS_DIR), name="feeds")

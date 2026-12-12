@@ -219,6 +219,13 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
             await fetchEpisodePage(true);
         } catch (error) { appToast(error.message, {type: 'error'}); }
     }
+    // Fork (roadmap P2): copy a finished episode into the OpenSwim export folder.
+    async function addToOpenSwim(id) {
+        try {
+            const data = await managementRequest(`/api/openswim/episodes/${encodeURIComponent(id)}`);
+            appToast(data.failed ? 'Export failed. See the OpenSwim page.' : 'Added to the OpenSwim folder.', {type: data.failed ? 'error' : 'success'});
+        } catch (error) { appToast(error.message, {type: 'error'}); }
+    }
     function setEpisodeOrder(order) {
         if (!['oldest', 'newest'].includes(order)) return;
         currentOrder = order;
@@ -318,6 +325,12 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
         const status = document.getElementById(`card-${episodeId}`)?.dataset.status;
         if (['pending', 'processing', 'rate_limited'].includes(status)) {
             html += `<button onclick="closeActionSheet(); cancelEpisode(${episodeId})" class="w-full text-left px-4 py-3 text-sm font-semibold hover:bg-ink/5 rounded-xl">Cancel processing</button>`;
+        }
+        if (status === 'completed') {
+            html += `<button onclick="closeActionSheet(); addToOpenSwim(${episodeId})" class="w-full text-left px-4 py-3 text-sm font-semibold text-text-secondary hover:text-text-primary hover:bg-ink/5 rounded-xl flex items-center gap-3">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v6H5a1 1 0 0 1-1-1zM20 15h-3v6h2a1 1 0 0 0 1-1z"></path></svg>
+                Add to OpenSwim folder
+            </button>`;
         }
         html += `<button onclick="closeActionSheet(); setResumePoint(${episodeId})" class="w-full text-left px-4 py-3 text-sm font-semibold text-text-secondary hover:text-text-primary hover:bg-ink/5 rounded-xl flex items-center gap-3">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v18M5 4h11l-2 4 2 4H5"></path></svg>

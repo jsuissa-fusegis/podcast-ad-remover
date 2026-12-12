@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     # Paths
     DATA_DIR: str = "/data"
     MEDIA_DIR: str | None = Field(None, description="Optional processed-audio volume; enable in System > Storage")
+    # Fork (roadmap P2): flat, numbered OpenSwim export folder.
+    EXPORT_ENABLED: bool = Field(True, description="Copy finished episodes into EXPORT_DIR")
+    EXPORT_DIR: str | None = Field(None, description="Container path of the export folder; default <DATA_DIR>/openswim_ready")
+    EXPORT_HOST_DIR: str | None = Field(None, description="Compose-only host folder mounted at /export; unused by the app")
 
     
     # Web

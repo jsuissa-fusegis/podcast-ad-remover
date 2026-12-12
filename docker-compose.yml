@@ -10,6 +10,8 @@ services:
     volumes:
       - ./data:/data
       - .:/app
+      # Fork: OpenSwim export folder (see EXPORT_HOST_DIR in .env).
+      - ${EXPORT_HOST_DIR:-./data/openswim_ready}:/export
     environment:
       - SESSION_SECRET_KEY=${SESSION_SECRET_KEY:?Set a persistent random SESSION_SECRET_KEY in .env}
       - BASE_URL=${BASE_URL:-http://localhost:8000}
@@ -21,3 +23,5 @@ services:
       - CUDA_SETUP=${CUDA_SETUP:-false}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-false}
+      - EXPORT_DIR=/export
+      - EXPORT_ENABLED=${EXPORT_ENABLED:-true}

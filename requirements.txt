@@ -23,3 +23,5 @@ filelock>=4.3,<5
 
 # zoneinfo fallback data for minimal containers and Windows.
 tzdata
+# Fork (roadmap P2): ID3 tags on OpenSwim exports (already pinned via yt-dlp in constraints.txt).
+mutagen>=1.47

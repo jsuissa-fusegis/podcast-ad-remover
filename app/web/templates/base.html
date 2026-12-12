@@ -28,7 +28,7 @@
       <a class="brand" href="/">Podcast Ad Remover</a>
       {% if user %}<a href="/#add" class="btn-primary sidebar-primary" data-add-podcast>{{ icon('add') }}Add podcast</a>{% endif %}
       <nav class="primary-navigation"><a class="sidebar-primary" href="/?view=mine">{{ icon('podcasts') }}My Pods</a><a class="sidebar-primary" href="/?view=library">{{ icon('library') }}Library</a><a class="sidebar-primary" href="/stats">{{ icon('stats') }}Stats</a>
-      {% if user and user.is_admin %}<a class="sidebar-primary" href="/admin/queue">{{ icon('tasks') }}Tasks</a><a class="sidebar-primary" href="/admin/ai/transcription">{{ icon('settings') }}Settings</a>
+      {% if user and user.is_admin %}<a class="sidebar-primary" href="/openswim">{{ icon('headphones') }}OpenSwim</a><a class="sidebar-primary" href="/admin/queue">{{ icon('tasks') }}Tasks</a><a class="sidebar-primary" href="/admin/ai/transcription">{{ icon('settings') }}Settings</a>
       <div class="settings-links {% if not request.url.path.startswith('/admin') or request.url.path.startswith('/admin/queue') %}desktop-collapsed{% endif %}">{% include 'admin/_navigation.html' %}</div>{% endif %}</nav>
       <div class="account">{% if user and user.is_admin and processing_is_paused() %}<a href="/admin/system" class="sidebar-primary pause-notice">{{ icon('pause') }}Processing paused</a>{% endif %}
       <button type="button" data-theme-toggle hidden aria-label="Switch color mode" aria-pressed="false">{{ icon('theme') }}<span data-theme-label>Color mode</span></button>

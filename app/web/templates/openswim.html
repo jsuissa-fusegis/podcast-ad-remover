@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{#- Fork (roadmap P2): episodes copied into the flat OpenSwim export folder. -#}
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-6" id="openswim-page">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="font-display text-3xl font-extrabold text-text-primary">OpenSwim</h1>
+      <p class="text-text-muted mt-1">Finished episodes are copied here with numbered, headphone-friendly names.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn-primary" data-openswim-action="sync">Export now</button>
+      {% if summary.failed %}<button type="button" class="btn-secondary" data-openswim-action="retry">Retry failed ({{ summary.failed }})</button>{% endif %}
+      {% if items %}<button type="button" class="btn-danger" data-openswim-action="clear-all">Clear folder…</button>{% endif %}
+    </div>
+  </div>
+
+  <section class="card p-5 space-y-2 text-sm">
+    <p><span class="text-text-muted">Windows folder:</span> <code class="text-text-primary break-all">{{ host_dir }}</code>
+      <span class="text-text-muted">(in the container: <code class="break-all">{{ folder.path }}</code>)</span></p>
+    {% if not enabled %}
+    <p class="text-caution font-semibold">Exporting is turned off (EXPORT_ENABLED=false in .env).</p>
+    {% elif not folder.ok %}
+    <p class="text-danger font-semibold">{{ folder.error }}</p>
+    {% endif %}
+    <p>
+      <strong class="text-text-primary">{{ summary.count }}</strong> episode{{ '' if summary.count == 1 else 's' }} ready ·
+      {{ format_duration(summary.seconds) if summary.seconds else '0m' }} ·
+      {{ '%.1f'|format(summary.bytes / 1048576) }} MB
+      {% if summary.pending %} · {{ summary.pending }} waiting{% endif %}
+      {% if summary.missing %} · <span class="text-caution">{{ summary.missing }} missing from the folder</span>{% endif %}
+    </p>
+    <p class="text-text-muted">The OpenSwim Pro plays files in the order they were <em>copied</em>, not by name.
+      Copy them to the headphones one at a time in number order. An in-order copy script is coming (roadmap P3).</p>
+  </section>
+
+  {% if items %}
+  <div class="card overflow-x-auto">
+    <table class="table-dark w-full" id="openswim-table">
+      <thead><tr><th class="w-16">#</th><th>Episode</th><th class="w-24">Length</th><th class="w-24">Size</th><th class="w-28">Status</th><th class="w-20"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        {% for item in items %}
+        <tr data-episode-id="{{ item.episode_id }}">
+          <td class="px-6 py-3 font-mono text-text-muted">{{ '%03d'|format(item.position or 0) }}</td>
+          <td class="px-6 py-3">
+            <div class="font-semibold text-text-primary">{{ item.title }}</div>
+            <div class="text-xs text-text-muted">{{ item.show_title }}{% if item.pub_date %} · {{ item.pub_date|local_time('date') }}{% endif %}</div>
+            {% for name in item.files %}<div class="text-xs font-mono text-text-muted break-all">{{ name }}</div>{% endfor %}
+            {% if item.status == 'failed' and item.error %}<div class="text-xs text-danger">{{ item.error }}</div>{% endif %}
+          </td>
+          <td class="px-6 py-3 text-text-muted">{{ format_duration(item.duration) if item.duration else '–' }}</td>
+          <td class="px-6 py-3 text-text-muted">{{ '%.1f MB'|format((item.bytes or 0) / 1048576) if item.bytes else '–' }}</td>
+          <td class="px-6 py-3">
+            {% if item.status == 'exported' and item.present %}<span class="badge-success">Ready</span>
+            {% elif item.status == 'exported' %}<span class="badge-warning" title="The file is no longer in the folder">Missing</span>
+            {% elif item.status == 'pending' %}<span class="badge-info">Waiting</span>
+            {% else %}<span class="badge-error">Failed</span>{% endif %}
+          </td>
+          <td class="px-6 py-3 text-right">
+            <button type="button" class="btn-ghost btn-sm" data-openswim-action="remove" data-episode-id="{{ item.episode_id }}"
+              aria-label="Remove {{ item.title }} from the folder">Remove</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card p-8 text-center text-text-muted">
+    Nothing exported yet. Episodes appear here when they finish processing. To add one that was processed
+    earlier, open its podcast page and choose <strong>Add to OpenSwim folder</strong> from the episode's ⋮ menu.
+  </div>
+  {% endif %}
+</div>
+<script src="/static/js/openswim.js?v={{ static_asset_version('js/openswim.js') }}" defer></script>
+{% endblock %}
