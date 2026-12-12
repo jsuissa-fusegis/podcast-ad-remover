@@ -1,0 +1,125 @@
+# Windows laptop setup (fork)
+
+How this fork runs on the Windows 10 laptop with Docker Desktop, and how its episodes get onto the
+Shokz OpenSwim Pro. Commands are PowerShell and run from the checkout folder unless noted.
+
+## 1. Install and first start
+
+1. Install Docker Desktop (WSL 2 backend) and Git for Windows.
+2. Clone and configure:
+
+   ```powershell
+   git clone https://github.com/jsuissa-fusegis/podcast-ad-remover.git
+   cd podcast-ad-remover
+   copy env.example .env
+   notepad .env
+   ```
+
+   In `.env`, set:
+   - `SESSION_SECRET_KEY`: a long random value that stays the same forever. Generate one with
+     
+     `$b = New-Object byte[] 48; [Security.Cryptography.RNGCryptoServiceProvider]::new().GetBytes($b); [Convert]::ToBase64String($b)`.
+   - Your analysis provider key, for example `GEMINI_API_KEY`.
+   - Leave `BASE_URL=http://localhost:8000` and `PAR_BIND_ADDRESS=127.0.0.1` unless you need
+     access from other devices (see section 3).
+3. Start: `docker compose up -d --build`, then open <http://localhost:8000>.
+
+Use `docker-compose.yml` (builds this fork's code), **not** `docker-compose.prod.yml` (runs
+upstream's published image).
+
+## 2. Updating
+
+```powershell
+git pull
+docker compose up -d --build   # always safe; needed when Dockerfile/requirements change
+```
+
+`docker compose restart` is enough for Python/template-only changes, because the checkout is
+bind-mounted into the container. Run a backup (section 5) before pulling changes that mention a
+database migration in `Documentation/CHANGELOG.md`.
+
+The repository's `.gitattributes` keeps files LF, so Git's `core.autocrlf` setting on Windows
+can't put CRLF line endings into the Linux container.
+
+## 3. Network exposure and login
+
+The fork's compose file publishes port 8000 on **127.0.0.1 only**, so other devices on your
+network cannot reach the UI or feeds. Dashboard login is **off** by default upstream.
+
+To use it from your phone or another PC:
+
+1. Open **Settings** and turn on dashboard login. Create a strong admin password first.
+2. Set `PAR_BIND_ADDRESS=0.0.0.0` and `BASE_URL=http://<laptop-ip>:8000` in `.env`.
+3. Run `docker compose up -d`. Allow port 8000 through Windows Firewall on **Private** networks
+   only.
+
+Never forward port 8000 on your router. For remote access, see the reverse-proxy notes in
+[Deployment.md](Deployment.md) and [SECURITY.md](../SECURITY.md).
+
+## 4. Performance tuning for the laptop
+
+Transcription runs on the CPU and is the slow step.
+
+- **Docker Desktop memory.** WSL 2 gets a share of RAM by default. To set it explicitly, create
+  `%UserProfile%\.wslconfig`:
+
+  ```ini
+  [wsl2]
+  # Roughly half of the laptop's RAM
+  memory=8GB
+  # Leave a couple of cores for Windows
+  processors=4
+  ```
+
+  Then run `wsl --shutdown` and restart Docker Desktop.
+- **Whisper model** (Settings → Transcription): `base` is the default and fast. `small` is more
+  accurate on noisy or accented speech but roughly 2–3× slower on CPU. Ad detection works from the
+  transcript, so `base` is usually enough. Try `small` only if cuts look wrong.
+- **Concurrency and threads** (Settings → System): on a 4-core laptop, use 1 processing job and
+  Whisper threads ≈ the cores given to WSL. More parallel jobs on a small CPU mostly add RAM use.
+- Turn on **unload Whisper after job** if the laptop is used for other things while PAR is idle.
+- **NVIDIA GPU?** If the laptop has one, see [CUDA.md](CUDA.md). It's optional and experimental,
+  and needs GPU access in Docker Desktop.
+- **Benchmark:** process one ~60-minute episode and note the transcription time in the episode's
+  processing report. Record what works in the fork's `CLAUDE.md`.
+
+## 5. Backups
+
+`scripts\windows\backup-par.ps1` takes an online database snapshot through the running container,
+then copies `data\` to a destination folder. The copy only adds files and never deletes anything
+at the destination. Models and runtimes are skipped because they download again automatically.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\backup-par.ps1 -Destination D:\PAR-Backup
+# add -IncludeEnv to also copy .env (contains secrets)
+```
+
+The script keeps the newest 14 `podcasts-scheduled-*.db` snapshots in `data\backups`
+(`-KeepSnapshots`). Copies already sent to the destination stay there. The script's header shows
+how to register a nightly Task Scheduler job. Use a destination on a different drive, or a synced
+or external disk. To restore, follow [RECOVERY.md](RECOVERY.md).
+
+## 6. OpenSwim Pro playback-order test
+
+Before relying on numbered filenames, find out whether the headphones play files in **filename
+order** or in the **order they were copied**.
+
+1. Generate three beeping test files (1, 2 and 3 beeps) with the container's FFmpeg:
+
+   ```powershell
+   docker compose exec app python scripts/make_order_test_files.py
+   ```
+
+   They appear in `data\openswim_order_test\`.
+2. Connect the headphones over USB. In Explorer, copy the files **one at a time** in this order:
+   `003_…`, wait for it to finish, then `001_…`, then `002_…`.
+3. Eject safely, unplug and play from the start.
+
+| You hear first | Meaning |
+| --- | --- |
+| 1 beep, then 2, then 3 | Plays in **filename order**. Numbered prefixes are enough, and drag-and-drop works. |
+| 3 beeps, then 1, then 2 | Plays in **copy (write) order**. Files must be copied one by one in sequence, so the fork will provide a copy script. |
+
+Also note whether it resumes where you left off after powering off, and how it handles subfolders.
+Record the result in the root `ROADMAP.md` (P0) so the export design (P2/P3) can rely on it.
+Delete the test files from the headphones afterwards.
