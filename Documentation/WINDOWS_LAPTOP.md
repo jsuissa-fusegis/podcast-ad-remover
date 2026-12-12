@@ -261,3 +261,22 @@ If the script reports **WARNING: the headphones' directory order doesn't match**
 
 After loading the headphones, use **Clear folder…** on the OpenSwim page to delete those episodes
 from the export folder and the app.
+
+## 10. Long episodes are split into parts
+
+The headphones' buttons can't skip within a track, so exported episodes longer than an hour are
+split into equal parts at natural pauses. The app's own episode is not changed.
+
+- `EXPORT_MAX_PART_MINUTES` in `.env` sets the maximum part length (default `60`; `0` = never split).
+  It is a target: a cut moves to the longest pause within up to 3 minutes of its ideal point, so a
+  part can run a few minutes over. Lengths at or barely over a multiple (for example exactly 2 h)
+  aren't given an extra part. Run `docker compose up -d` after changing it.
+- Parts share the episode's number: `004_Show_-_Title_Part1.mp3`, `…_Part2.mp3` (`Part01` when
+  there are ten or more). Their ID3 titles read "Title (Part 1 of 2)".
+- On the OpenSwim page a split episode shows "2 parts" and moves as one row when reordering. The copy
+  script copies the parts consecutively.
+- Changing the setting only affects new exports. Choose **Re-export all** on the OpenSwim page to
+  rebuild the folder at the same numbers.
+- Splitting uses FFmpeg without re-encoding, so there's no quality loss. A 2-hour episode takes about
+  15 seconds on a fast desktop, longer on the laptop. If an MP3's length can't be read, it's exported
+  whole.

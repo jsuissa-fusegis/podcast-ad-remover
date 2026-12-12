@@ -7,7 +7,7 @@ Upstream's roadmap is in [Documentation/ROADMAP.md](Documentation/ROADMAP.md). I
 so upstream merges stay clean. This file covers the fork only.
 
 **Status key:** `[ ]` not started · `[~]` in progress · `[x]` done · `[?]` needs a decision or test
-first. When an item ships, mark it `[x]`, add the date and commit, and record it in
+first · `[-]` dropped. When an item ships, mark it `[x]`, add the date and commit, and record it in
 `Documentation/CHANGELOG.md` under *Unreleased → Fork*.
 
 ---
@@ -150,16 +150,22 @@ and the export can be rebuilt from published audio at any time.
 
 ## P4: Auto-splitting long episodes
 
-- [ ] **Split long episodes into parts in the export copy.** If an episode is longer than a
-  configurable threshold (default 50 minutes), split it into roughly equal parts of about 45 to 60
-  minutes each: `…_Part1.mp3`, `…_Part2.mp3`. This happens after ad removal, on the export copy only,
-  so the published feed audio stays whole.
-- [ ] **Split at natural pauses.** Use the Complete Timeline gaps and transcript segment boundaries
-  (`app/core/timeline.py`) to pick a quiet point near each target instead of cutting mid-sentence.
-  Fall back to FFmpeg `silencedetect` and then a hard cut. Use stream copy (`-c copy`) where it lands
-  cleanly on a frame boundary, otherwise re-encode only that part.
-- [ ] **Optional short spoken or tone cue** at the start of Part 2+ ("Part two") using the existing
-  cut-tone assets, since there's no screen to show which part is playing.
+*Shipped 2026-12-12 on `fork/p4-split`.* Usage is in `Documentation/WINDOWS_LAPTOP.md` §10.
+
+- [x] **Split long episodes into parts in the export copy.** `EXPORT_MAX_PART_MINUTES` (default 60,
+  0 = off) splits an export into the fewest equal parts no longer than the maximum, with a grace
+  margin (2% of the maximum, at most 60 s) so an episode of exactly or just over 2 h stays at two
+  parts. Only the export copy is split; published audio and feeds are unchanged. Parts are
+  `NNN_…_PartN.mp3` (zero-padded at 10+), share one number and reorder together, and are tagged
+  "Title (Part i of n)". **Re-export all** rebuilds the folder after a setting change.
+- [x] **Split at natural pauses.** FFmpeg `silencedetect` (−35 dB, ≥0.4 s) runs only within
+  ±min(3 min, 15% of a part) of each ideal cut, about 6.6 s for a 2-hour episode versus 48 s for a
+  full scan. The longest pause wins, the closest breaks ties, and there's a hard cut at the ideal
+  point if there's no pause. Cutting uses stream copy (`-c copy`, MP3 frame accuracy, no
+  re-encode). The Complete Timeline's gaps were **not** used: their timestamps refer to the source
+  audio before ad cuts. A file whose length mutagen can't read is exported whole.
+- [-] ~~Optional short spoken or tone cue at the start of Part 2+.~~ *Dropped 2026-12-12 at the
+  user's request.*
 
 ## P5: OpenSwim listening quality (suggested)
 
@@ -214,6 +220,7 @@ and the export can be rebuilt from published audio at any time.
 | 2026-12-11 | Fork roadmap lives in root `ROADMAP.md`; upstream `Documentation/ROADMAP.md` is left untouched. |
 | 2026-12-11 | Splitting, naming and ordering apply to an export copy; published feed audio is unchanged. |
 | 2026-12-11 | Raised upstream's `filelock<4` cap to `<5` to take the 4.3.0 security fix (no 3.x fix exists). Revisit if upstream merges change the cap. |
+| 2026-12-12 | P4 finds split points by silence detection on the finished file around each ideal cut (timeline gaps use pre-cut timestamps). No spoken or tone part cues. |
 | 2026-12-12 | P3 copies to the device under 8.3 names (`001.MP3`). FAT reuses deleted directory slots and long names need several, so long names could play out of order after a re-copy. Titles live in ID3 tags. |
 | 2026-12-12 | P2 exports from the processor loop's sync step (one hook line in upstream code) instead of inside publication. Copies are independent of retention. Tags use `mutagen`, not FFmpeg, so they are testable without FFmpeg. |
 | 2026-12-12 | P1 resume point comes from `processing_history` (durable, never cleaned) plus an optional manual marker in a fork-only table; fork migrations live in `app/infra/fork_migrations.py`. |
