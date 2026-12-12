@@ -127,6 +127,32 @@ async function main() {
   w.fetch = async () => Response.json({detail: 'Part length must be 0 (never split) or between 5 and 600 minutes'}, {status: 422});
   assert.equal(await w.openswimSaveSettings(form), false);
   assert.match(messages.at(-1).message, /Part length must be/);
+
+  // --- Uploads: FormData carries every file, the chosen kind and the name.
+  const uploadForm = w.document.getElementById('upload-form');
+  calls.length = 0;
+  assert.equal(await w.openswimUploadFiles(uploadForm), false);  // no files chosen
+  assert.equal(calls.length, 0);
+  const chosen = [new w.File(['a'], 'Chapter 1.mp3', {type: 'audio/mpeg'}), new w.File(['b'], 'Chapter 2.mp3', {type: 'audio/mpeg'})];
+  Object.defineProperty(uploadForm.elements.files, 'files', {value: chosen, configurable: true});
+  uploadForm.querySelector('input[name="kind"][value="clean"]').checked = true;
+  uploadForm.elements.name.value = 'Big Book';
+  let sent;
+  w.fetch = async (url, options) => {
+    sent = {url, form: options.body};
+    return Response.json({status: 'ok', kind: 'clean', created: [{episode_id: 1}, {episode_id: 2}], errors: []});
+  };
+  const result = await w.openswimUploadFiles(uploadForm);
+  assert.equal(sent.url, '/api/openswim/uploads');
+  assert.deepEqual(sent.form.getAll('files').map(f => f.name), ['Chapter 1.mp3', 'Chapter 2.mp3']);
+  assert.equal(sent.form.get('kind'), 'clean');
+  assert.equal(sent.form.get('name'), 'Big Book');
+  assert.equal(result.created.length, 2);
+  assert.match(messages.at(-1).message, /Added 2 file\(s\)\. They will appear in the folder shortly\./);
+  w.fetch = async () => Response.json({detail: 'a.mp3: not a readable audio file'}, {status: 422});
+  Object.defineProperty(uploadForm.elements.files, 'files', {value: chosen, configurable: true});
+  assert.equal(await w.openswimUploadFiles(uploadForm), false);
+  assert.deepEqual(messages.at(-1), {message: 'a.mp3: not a readable audio file', type: 'error'});
   dom.window.close();
 }
 

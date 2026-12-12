@@ -193,6 +193,17 @@ the OpenSwim page (`POST /api/openswim/settings`).
 - [x] **Export no longer blocks processing.** The processor loop starts `sync()` as a single
   background task (`start_background_sync`), and FFmpeg export work runs at `nice 10`.
 
+## Extras (user requests, 2026-12-12)
+
+- [x] **Fix: adding The Tim Ferriss Show failed.** Its feed is 30.7 MB, over the 10 MB
+  `MAX_FEED_BYTES`. The default is now 64 MB (**existing `.env` files need updating**), with a clearer
+  error and faster parsing (feedparser sanitizing off: 53 s → 9 s; output escaping unchanged and
+  tested). Verified end to end: all 897 episodes listed.
+- [x] **Upload your own files** (`app/core/uploads.py`): "remove ads" (processed through an `upload`
+  source adapter) or "already clean" (audiobooks, exported directly). Verified end to end in the
+  container: a clean upload exported as mono 96 kbps at −14.5 LUFS; an ads upload was queued, copied
+  and started transcribing. Usage is in `Documentation/WINDOWS_LAPTOP.md` §12.
+
 ## P6: Security, reliability and performance
 
 **Security**

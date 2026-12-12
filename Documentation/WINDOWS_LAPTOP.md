@@ -311,3 +311,30 @@ episode and feeds are not changed.
 **Intros and outros are kept.** The app only cuts the categories ticked under **Settings → Podcast
 defaults → Remove content**, and intros and outros are off by default. Check that **Intros** and
 **Outros** are unticked there, and on any podcast with its own settings.
+
+## 12. Your own files: uploads and audiobooks
+
+On the **OpenSwim** page, **Add your own files** takes MP3, M4A/M4B, AAC, OGG/Opus, WAV or FLAC files
+(up to `MAX_DOWNLOAD_BYTES` each, 1.5 GB by default):
+
+- **"have ads: remove them"**: for episodes you downloaded elsewhere. They go through the same
+  pipeline as podcast episodes (transcription, ad removal), then into the OpenSwim folder.
+- **"are already clean (audiobooks)"**: no processing. They go straight into the OpenSwim folder,
+  still using your export loudness, format and part-length settings, so long chapters are split too.
+- **Show or book name** names the files (`012_Book_Name_-_Chapter_3.mp3`). If you leave it empty,
+  the files' album or artist tag is used. Files uploaded together keep their disc, track and
+  chapter-number order (Chapter 2 before Chapter 10).
+- Each name becomes a show in your Library (for example "Big Book"), so uploads can be browsed like
+  podcasts. Upload shows never check for new episodes and are never cleaned up automatically.
+- On the OpenSwim page, drag audiobook chapters between podcast episodes to set the order, then
+  **Save order** and run the copy script as usual. **Remove** or **Clear folder…** deletes the
+  uploaded file too.
+
+## 13. Very large podcast feeds
+
+Some long-running shows publish huge feeds. The Tim Ferriss Show's is about 30 MB (900 episodes),
+which exceeded the original 10 MB limit, so adding it failed. The fork's default is now 64 MB.
+
+**If you created `.env` before this change, edit it:** set `MAX_FEED_BYTES=67108864`, then run
+`docker compose up -d`. Adding a feed this size takes about a minute, because the feed is downloaded
+and read twice; please wait for it.
