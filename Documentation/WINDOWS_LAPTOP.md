@@ -149,3 +149,35 @@ the headphones with the fork's in-order copy step (roadmap P3), not Explorer dra
 Also note whether it resumes where you left off after powering off, and how it handles subfolders.
 Record the result in the root `ROADMAP.md` (P0) so the export design (P2/P3) can rely on it.
 Delete the test files from the headphones afterwards.
+
+## 7. Hand-picking episodes (episode picker)
+
+Each podcast's page lists every episode the feed publishes, **oldest first**, in an iTunes-style list.
+Each row shows the release date, runtime, title and a two-line description; click a row to read the
+full description.
+
+**One-time setup, so nothing downloads by itself:**
+
+1. **Settings → Podcast defaults → Retention → Latest episodes = `0`.** New episodes are then listed
+   but never downloaded automatically. Count-based cleanup also keeps **zero** automatically
+   downloaded episodes, so any that are already processed will be deleted at the next cleanup. To keep
+   those, turn on **Keep whole show** for that podcast first.
+2. In the same section, raise **Days to keep manual downloads** from 14 to something long (for example
+   `3650`). Hand-picked episodes count as manual downloads. Once the OpenSwim export (roadmap P2)
+   exists, its copies won't depend on this.
+
+**Picking:**
+
+- Tick the episodes you want, then choose **Download & clean** in the bar at the bottom. They are
+  queued **oldest first**, so they finish in release order. Episodes that are already downloaded,
+  queued or processing are skipped. A single episode can also be queued with its download icon.
+- **Resume point:** with **Hide episodes before my resume point** ticked (the default), the list starts
+  at the newest-released episode you've processed. Everything older is hidden, and the point moves
+  forward automatically as you process newer episodes. It is remembered even after cleanup deletes
+  the audio.
+- For a show you've partly heard elsewhere, open an episode's **⋮** menu and choose **Start list
+  here**. If that marker is later than your last processed episode, it wins. **Clear marker** removes
+  it.
+- Untick **Hide episodes before my resume point**, or switch to **Newest first**, whenever you want the
+  full history. Your browser remembers both choices.
+- Some feeds only publish their most recent episodes, so older episodes can't be listed.

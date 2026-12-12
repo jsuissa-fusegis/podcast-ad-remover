@@ -72,6 +72,8 @@ with FFmpeg, then atomically publishes the MP3 and regenerates the RSS feeds.
 | Schema and migrations / data access | `app/infra/database.py` / `app/infra/repository.py` |
 | Web UI routes / templates / JS | `app/web/router.py`, `app/web/templates/`, `app/web/static/js/` |
 | JSON + audio API, `/api/v1` | `app/api/` |
+| Fork: episode picker (P1) | `app/core/episode_picker.py`, `app/web/episode_picker.py`, `_resume_point.html` |
+| Fork: migrations | `app/infra/fork_migrations.py` (appended to `FORMAL_MIGRATIONS`; ids contain `fork`) |
 
 **Data layout:** `/data/db/podcasts.db`, `/data/podcasts/{slug}/episode-{id}/attempt-{token}/`
 (processed audio, and transcripts/reports alongside), `/data/feeds/{slug}.xml`, `/data/artwork/`,
