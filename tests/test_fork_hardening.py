@@ -208,3 +208,14 @@ def test_whisper_beam_size_defaults_and_env_example():
     from pathlib import Path
     assert Settings.model_fields["WHISPER_BEAM_SIZE"].default == 5  # upstream behaviour unless configured
     assert "WHISPER_BEAM_SIZE=1" in Path("env.example").read_text()
+
+
+# --- Branding: "OpenSwim Edition" marker -------------------------------------------------------------
+
+def test_pages_show_the_openswim_edition_marker():
+    from pathlib import Path
+    base = Path("app/web/templates/base.html").read_text()
+    assert "<title>Podcast Ad Remover · OpenSwim Edition</title>" in base
+    assert base.count('<span class="fork-edition">OpenSwim Edition</span>') == 2  # sidebar + phone app bar
+    assert 'class="fork-edition">OpenSwim Edition' in Path("app/web/templates/login.html").read_text()
+    assert ".fork-edition" in Path("app/web/static/css/v2.css").read_text()

@@ -263,3 +263,8 @@ dialog::backdrop { background:#0008; }
   #episodes-grid .episode-card .list-actions .episode-play,
   #episodes-grid .episode-card .list-actions .episode-download { min-width: 44px !important; min-height: 44px !important; }
 }
+
+/* Fork: "OpenSwim Edition" marker under the app name (sidebar, phone app bar, login). */
+.fork-edition { display:block; margin-top:2px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#6d28d9; }
+.dark .fork-edition { color:#a78bfa; }
+.mobile-appbar .fork-edition { display:inline; margin:0 0 0 8px; }

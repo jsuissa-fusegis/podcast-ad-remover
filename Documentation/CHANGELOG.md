@@ -6,6 +6,7 @@
 
 - Add `CLAUDE.md` with fork-specific agent guidance: no Docker Hub publishing, `dev` as the deploy branch, Windows Docker Desktop update steps and local verification environment.
 - Add root `ROADMAP.md` for fork priorities: episode picker, OpenSwim export folder and ordering, long-episode splitting, and security/reliability work.
+- Branding: every page shows **OpenSwim Edition** under the app name (sidebar, phone app bar, login, browser tab). The README opens with a description of the fork.
 - **Faster transcription option.** New `WHISPER_BEAM_SIZE` setting (default 5 as upstream; the fork's `env.example` sets 1). Greedy decoding measured 2.4× faster on CPU with 92% identical words on real podcast speech.
 - **Hardening (roadmap P6).** `env.example` sets `ALLOW_PRIVATE_FEEDS=false`. Export sync removes leftovers from killed exports and stale incoming uploads. New tests prove every fork route needs login (admin for the OpenSwim APIs) and rejects cross-origin and unauthenticated writes. A scan of all fork commits found no secrets.
 - Fix: very large feeds can be added (The Tim Ferriss Show's feed is 30.7 MB, over the old 10 MB default). `MAX_FEED_BYTES` now defaults to 64 MB, and existing `.env` files must be updated. The error states the size, the limit and the setting. Feeds are parsed without feedparser's HTML sanitizing and relative-URI resolution (53 s → 9 s for that feed); every display path still strips or escapes feed text, and a regression test covers this.
