@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     HOST: str = "0.0.0.0"
     PORT: int = 8000
     BASE_URL: str = "http://localhost:8000"
+    # Fork: read only by docker-compose.yml (published port address). Declared so a shared .env
+    # containing it does not fail settings validation (extra keys are forbidden).
+    PAR_BIND_ADDRESS: str | None = Field(None, description="Compose-only host bind address; unused by the app")
     COOKIE_SECURE: bool = False
     TRUST_PROXY_HEADERS: bool = False
     
