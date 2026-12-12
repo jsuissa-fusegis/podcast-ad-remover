@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     CUDA_SETUP: bool = False
     LOG_MAX_BYTES: int = 10 * 1024 * 1024  # 10 MB
     LOG_BACKUP_COUNT: int = 5
-    MAX_FEED_BYTES: int = 10 * 1024 * 1024  # 10 MB
+    MAX_FEED_BYTES: int = 64 * 1024 * 1024  # fork: 64 MB (The Tim Ferriss Show's feed is ~30 MB)
     MAX_DOWNLOAD_BYTES: int = 1500 * 1024 * 1024  # 1.5 GB
     MIN_FREE_SPACE_BYTES: int = 1024 * 1024 * 1024  # 1 GB
     FFMPEG_TIMEOUT_SECONDS: int = 7200  # 2 hours per FFmpeg operation

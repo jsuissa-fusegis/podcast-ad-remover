@@ -50,6 +50,24 @@ class FeedDocument(bytes):
         document.url = url
         return document
 
+def _too_large(size):
+    limit = settings.MAX_FEED_BYTES / 1048576
+    found = f"{size / 1048576:.1f} MB; " if size else ""
+    return (f"Feed is larger than the configured maximum size ({found}limit {limit:.1f} MB). "
+            "Raise MAX_FEED_BYTES in .env (some long-running shows publish 30+ MB feeds) and restart.")
+
+
+# Fork: feedparser's HTML sanitizing and relative-URI resolution make very large feeds (for example
+# 30 MB, 900 episodes of long show notes) 5-6x slower to parse. Every place PAR displays feed text
+# strips or escapes it (clean_description/striptags + Jinja autoescape, XML-escaped RSS output), so
+# the sanitizing pass is redundant.
+FEEDPARSER_OPTIONS = {"sanitize_html": False, "resolve_relative_uris": False}
+
+
+def parse_feed_bytes(data):
+    return feedparser.parse(data, **FEEDPARSER_OPTIONS)
+
+
 class FeedManager:
     RSS_USER_AGENT = "PAR/2.0 (+RSS reader)"
 
@@ -67,21 +85,21 @@ class FeedManager:
                 validate_redirect_target(url, str(response.url), allow_private=settings.ALLOW_PRIVATE_FEEDS)
                 content_length = int(response.headers.get("Content-Length") or 0)
                 if content_length and content_length > settings.MAX_FEED_BYTES:
-                    raise ValueError("Feed is larger than the configured maximum size")
+                    raise ValueError(_too_large(content_length))
 
                 chunks = []
                 total = 0
                 for chunk in response.iter_bytes():
                     total += len(chunk)
                     if total > settings.MAX_FEED_BYTES:
-                        raise ValueError("Feed is larger than the configured maximum size")
+                        raise ValueError(_too_large(None))
                     chunks.append(chunk)
                 return FeedDocument(b"".join(chunks), str(response.url))
 
     @staticmethod
     def parse_feed(url: str) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
         """Parse feed and return (title, slug, image_url, description). Raises error if invalid."""
-        d = feedparser.parse(FeedManager._fetch_feed(url))
+        d = parse_feed_bytes(FeedManager._fetch_feed(url))
         if d.bozo:
             raise ValueError(f"Invalid feed: {d.bozo_exception}")
 
@@ -104,7 +122,7 @@ class FeedManager:
     @staticmethod
     def parse_episodes(url: str) -> list:
         """Parse all episodes from feed."""
-        d = feedparser.parse(FeedManager._fetch_feed(url))
+        d = parse_feed_bytes(FeedManager._fetch_feed(url))
         return FeedManager.episodes_from_parsed(d)
 
     @staticmethod
