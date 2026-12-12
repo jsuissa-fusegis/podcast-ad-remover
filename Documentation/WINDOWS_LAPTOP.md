@@ -82,6 +82,7 @@ The laptop is an Intel Core i7 10th-gen U-series at 1.1 GHz base (assumed to be 
 | Settings → Transcription | CPU precision | `int8` | Faster and uses less RAM than the default `float32`, with a small accuracy cost. Switch back if transcripts look worse. |
 | Settings → Transcription | Device | CPU | Intel UHD graphics can't run CUDA; GPU acceleration is NVIDIA-only. |
 | Settings → System | Concurrent downloads | `1` | This is the number of episodes **processed** at once. Parallel jobs would just compete for 6 cores. |
+| `.env` | `WHISPER_BEAM_SIZE` | `1` | Greedy decoding: measured 2.4× faster on podcast speech, with 92% of words identical to beam 5 (upstream's default), which is plenty for ad detection. Use `5` for slightly more accurate transcripts. |
 | Settings → System | Transcription CPU threads | `6` | One per physical core. Hyperthreads add little for Whisper. |
 | Settings → System | FFmpeg threads | `0` (auto) | FFmpeg work is short compared with transcription. |
 | Settings → System | Unload transcription model when idle | On | Frees the model's memory when nothing is queued. |
@@ -96,6 +97,18 @@ memory=8GB
 # 8 of 12 threads; leaves room for Windows
 processors=8
 ```
+
+**If transcription seems slow,** watch the container's CPU while an episode transcribes. With 6
+threads it should use about 500–550% (measured on 6 cores). If it stays around 150–250%, check how
+many CPUs the container actually sees:
+
+```powershell
+docker compose exec app python -c "import os; print(os.cpu_count(), len(os.sched_getaffinity(0)))"
+```
+
+Both numbers should be `8` (from `processors=8`). Lower means `.wslconfig` isn't applied: run
+`wsl --shutdown` and restart Docker Desktop. If they're 8 and usage is still low, the laptop's CPU is
+being held back (power or thermal limits). Check Task Manager's CPU speed while it runs.
 
 Other tips:
 
