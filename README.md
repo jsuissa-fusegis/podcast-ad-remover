@@ -1,4 +1,37 @@
-# Podcast Ad Remover
+# Podcast Ad Remover: OpenSwim Edition
+
+> **This is a personal fork** of [jdcb4/podcast-ad-remover](https://github.com/jdcb4/podcast-ad-remover),
+> adapted for **bone-conduction MP3 headphones** (built for the Shokz OpenSwim Pro), which play local
+> files only: no RSS, no streaming, no skipping within a track. Everything below the fork section is
+> upstream's README and still applies.
+
+## What this fork adds
+
+- **Hand-pick episodes:** each podcast lists its full history oldest-first, starting from where you left
+  off; tick episodes and choose **Download & clean**.
+- **OpenSwim export folder:** finished episodes are copied to one flat folder as
+  `001_Show_-_Episode.mp3`, with ID3 tags.
+- **Ordering and in-order copying:** drag episodes into order, then a PowerShell script copies them
+  to the headphones one at a time, because the device plays files in the order they were copied.
+- **Long episodes split into parts** at natural pauses (default: over 60 minutes).
+- **Listening-tuned audio:** consistent loudness with gentle compression for running, mono 96 kbps for
+  speech.
+- **Your own files:** upload episodes to have ads removed, or clean audiobooks to go straight to the
+  folder.
+- **Laptop-friendly defaults:** localhost-only, faster CPU transcription option, very large feeds
+  supported, backup script, hardening tests.
+
+**Setup and everyday use:** [Documentation/WINDOWS_LAPTOP.md](Documentation/WINDOWS_LAPTOP.md) ·
+**What's done and planned:** [ROADMAP.md](ROADMAP.md) · **Changes:** [Documentation/CHANGELOG.md](Documentation/CHANGELOG.md)
+
+Install this fork from source (`docker compose up -d --build` with this repository's
+`docker-compose.yml`). The published `jdcb4/podcast-ad-remover` Docker images are upstream's and
+don't include these changes. To update: `git pull` then
+`docker compose up -d --build --force-recreate`.
+
+---
+
+*Upstream README:*
 
 **Less skipping. More listening. Your usual podcast player.**
 
