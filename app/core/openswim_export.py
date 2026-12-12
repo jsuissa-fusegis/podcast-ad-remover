@@ -1,0 +1,365 @@
+"""Fork: copy finished episodes into a flat, numbered OpenSwim folder (roadmap P2).
+
+Every completed, published episode gets a copy in ``EXPORT_DIR`` named
+``NNN_Show_-_Episode_Title.mp3``. The name is FAT32-safe, and the copy carries ID3 tags (title,
+show, track number, year). The published audio, the feeds and retention are untouched: exporting
+only ever *reads* the published file, and failures never affect processing.
+
+State lives in ``fork_exports`` (one row per episode):
+
+* ``pending``: queued for export (new, re-exported after reprocessing, or re-added by hand)
+* ``exported``: the files in ``files`` were written to the export folder
+* ``failed``: the last attempt failed. Retried automatically up to ``MAX_AUTO_ATTEMPTS``, then manually
+* ``cleared``: removed from the folder by the user. Never re-exported automatically, unless the
+  episode is processed again.
+
+The app only deletes files it recorded in ``files`` and only inside ``EXPORT_DIR``.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import shutil
+import unicodedata
+from pathlib import Path, PurePosixPath
+
+from filelock import FileLock
+
+from app.core.config import settings
+from app.infra.database import get_db_connection
+
+logger = logging.getLogger(__name__)
+
+MAX_AUTO_ATTEMPTS = 3
+FREE_SPACE_MARGIN_BYTES = 50 * 1024 * 1024
+MAX_NAME_CHARS = 100  # whole filename, including "NNN_" and ".mp3"
+_INVALID = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+
+
+class ExportUnavailable(RuntimeError):
+    """The export folder is missing, unsafe or not writable."""
+
+
+# --- configuration -----------------------------------------------------------------------------
+
+def enabled() -> bool:
+    return bool(settings.EXPORT_ENABLED)
+
+
+def export_dir() -> Path:
+    return Path(settings.EXPORT_DIR or os.path.join(settings.DATA_DIR, "openswim_ready"))
+
+
+def _protected_roots() -> list[Path]:
+    data = Path(settings.DATA_DIR)
+    roots = [data / "db", Path(settings.PODCASTS_DIR), Path(settings.FEEDS_DIR), Path(settings.ARTWORK_DIR),
+             Path(settings.MODELS_DIR), data / "backups", data / "runtimes"]
+    if settings.MEDIA_DIR:
+        roots.append(Path(settings.MEDIA_DIR))
+    return [r.resolve() for r in roots]
+
+
+def check_export_dir(create: bool = True) -> Path:
+    """Return the resolved export folder or raise ExportUnavailable when it is unsafe or unwritable."""
+    folder = export_dir()
+    if create:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ExportUnavailable(f"Cannot create export folder {folder}: {exc}") from None
+    folder = folder.resolve()
+    data = Path(settings.DATA_DIR).resolve()
+    if folder == data or data.is_relative_to(folder) or folder == Path(folder.anchor):
+        raise ExportUnavailable("The export folder must be a dedicated folder, not the data folder or one of its parents.")
+    for root in _protected_roots():
+        if folder == root or folder.is_relative_to(root) or root.is_relative_to(folder):
+            raise ExportUnavailable(f"The export folder must not overlap application data ({root}).")
+    if not folder.is_dir() or not os.access(folder, os.W_OK):
+        raise ExportUnavailable(f"The export folder {folder} is not a writable directory.")
+    return folder
+
+
+def _lock() -> FileLock:
+    return FileLock(os.path.join(settings.DATA_DIR, ".openswim-export.lock"), timeout=60, thread_local=False)
+
+
+# --- naming and tags -----------------------------------------------------------------------------
+
+def _clean(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii")
+    text = _INVALID.sub(" ", text)
+    text = re.sub(r"\s+", "_", text.strip())
+    text = re.sub(r"_+", "_", text)
+    return text.strip("._ ")
+
+
+def export_filename(position: int, show: str, title: str, part: int | None = None, ext: str = ".mp3") -> str:
+    """``NNN_Show_-_Title[_PartN].ext``: ASCII, FAT32-safe, at most MAX_NAME_CHARS characters."""
+    prefix = f"{position:03d}_"
+    suffix = (f"_Part{part}" if part else "") + ext
+    show_part, title_part = _clean(show) or "Podcast", _clean(title) or "Episode"
+    budget = MAX_NAME_CHARS - len(prefix) - len(suffix)
+    show_part = show_part[: max(12, budget // 3)].rstrip("._")
+    body = f"{show_part}_-_{title_part}"[:budget].rstrip("._-")
+    return f"{prefix}{body}{suffix}"
+
+
+def write_tags(path: Path, *, title: str, show: str, track: int, year: str | None) -> None:
+    """Set ID3v2.3 title/artist/album/track/genre/year, keeping any other existing frames."""
+    from mutagen.id3 import ID3, ID3NoHeaderError, TALB, TCON, TDRC, TIT2, TPE1, TRCK
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    tags.setall("TIT2", [TIT2(encoding=3, text=title)])
+    tags.setall("TPE1", [TPE1(encoding=3, text=show)])
+    tags.setall("TALB", [TALB(encoding=3, text=show)])
+    tags.setall("TRCK", [TRCK(encoding=3, text=str(track))])
+    tags.setall("TCON", [TCON(encoding=3, text="Podcast")])
+    if year:
+        tags.setall("TDRC", [TDRC(encoding=3, text=year)])
+    tags.save(path, v2_version=3)
+
+
+# --- source audio --------------------------------------------------------------------------------
+
+def published_audio(local_filename: str) -> Path:
+    """Resolve an episode's published audio exactly like the audio route does."""
+    from app.core.media_storage import resolve
+    path = Path(local_filename).resolve()
+    root = Path(settings.PODCASTS_DIR).resolve()
+    if not path.is_relative_to(root):
+        raise FileNotFoundError("Published audio is outside the podcasts folder")
+    source = resolve(path.relative_to(root).as_posix())
+    if not source.is_file():
+        raise FileNotFoundError("Published audio file not found")
+    return source
+
+
+# --- state ---------------------------------------------------------------------------------------
+
+def _files(row) -> list[str]:
+    try:
+        names = json.loads(row["files"] or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [n for n in names if isinstance(n, str)]
+
+
+def _owned_path(folder: Path, name: str) -> Path:
+    """A recorded export filename as a path directly inside the export folder, or ValueError."""
+    if not name or PurePosixPath(name).name != name or "\\" in name or name.startswith("."):
+        raise ValueError("Unexpected export filename")
+    path = folder / name
+    if path.parent != folder:
+        raise ValueError("Unexpected export filename")
+    return path
+
+
+def _next_position(conn) -> int:
+    row = conn.execute("SELECT MAX(position) FROM fork_exports WHERE status IN ('exported','pending','failed')").fetchone()
+    return (row[0] or 0) + 1
+
+
+def _candidates(conn) -> list:
+    """Completed, published episodes needing an export, oldest completion first."""
+    return conn.execute(
+        """
+        SELECT e.id, e.title, e.pub_date, e.processed_at, e.local_filename, e.duration, e.output_duration,
+               s.title AS show_title, x.status AS export_status, x.position, x.files, x.attempts
+        FROM episodes e
+        JOIN subscriptions s ON s.id = e.subscription_id
+        LEFT JOIN fork_exports x ON x.episode_id = e.id
+        WHERE e.status = 'completed' AND e.local_filename IS NOT NULL
+          AND COALESCE(e.publication_pending, 0) = 0
+          AND (
+                x.id IS NULL
+             OR x.status = 'pending'
+             OR (x.status = 'failed' AND COALESCE(x.attempts, 0) < ?)
+             OR (x.status IN ('exported', 'cleared', 'failed')
+                 AND COALESCE(x.source_processed_at, '') != COALESCE(e.processed_at, ''))
+          )
+        ORDER BY e.processed_at ASC, e.id ASC
+        """,
+        (MAX_AUTO_ATTEMPTS,),
+    ).fetchall()
+
+
+def _export_one(conn, folder: Path, row) -> None:
+    ep_id = row["id"]
+    source = published_audio(row["local_filename"])
+    position = row["position"] if row["export_status"] in ("exported", "pending", "failed") and row["position"] else _next_position(conn)
+    ext = source.suffix.lower() or ".mp3"
+    name = export_filename(position, row["show_title"] or "", row["title"] or "", ext=ext)
+    size = source.stat().st_size
+    if shutil.disk_usage(folder).free < size + FREE_SPACE_MARGIN_BYTES:
+        raise OSError("Not enough free space in the export folder")
+
+    target = _owned_path(folder, name)
+    temporary = folder / f".{name}.partial"
+    try:
+        shutil.copyfile(source, temporary)
+        if ext == ".mp3":
+            year = (row["pub_date"] or "")[:4] if row["pub_date"] else None
+            write_tags(temporary, title=row["title"] or name, show=row["show_title"] or "Podcast",
+                       track=position, year=year)
+        with open(temporary, "rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+    # A renamed episode (or show) replaces its previous file at the same position.
+    for old in _files(row):
+        if old != name:
+            try:
+                _owned_path(folder, old).unlink(missing_ok=True)
+            except ValueError:
+                pass
+    conn.execute(
+        """
+        INSERT INTO fork_exports (episode_id, position, status, files, bytes, duration, source_processed_at,
+                                  error, attempts, exported_at, cleared_at, updated_at)
+        VALUES (?, ?, 'exported', ?, ?, ?, ?, NULL, 0, CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP)
+        ON CONFLICT(episode_id) DO UPDATE SET position=excluded.position, status='exported', files=excluded.files,
+            bytes=excluded.bytes, duration=excluded.duration, source_processed_at=excluded.source_processed_at,
+            error=NULL, attempts=0, exported_at=CURRENT_TIMESTAMP, cleared_at=NULL, updated_at=CURRENT_TIMESTAMP
+        """,
+        (ep_id, position, json.dumps([name]), os.path.getsize(target),
+         int(row["output_duration"] or row["duration"] or 0) or None, row["processed_at"]),
+    )
+
+
+def _record_failure(conn, row, error: str) -> None:
+    position = row["position"] if row["position"] and row["export_status"] in ("exported", "pending", "failed") else _next_position(conn)
+    conn.execute(
+        """
+        INSERT INTO fork_exports (episode_id, position, status, files, error, attempts, source_processed_at, updated_at)
+        VALUES (?, ?, 'failed', '[]', ?, 1, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(episode_id) DO UPDATE SET status='failed', error=excluded.error, position=excluded.position,
+            attempts=COALESCE(fork_exports.attempts, 0) + 1, source_processed_at=excluded.source_processed_at,
+            updated_at=CURRENT_TIMESTAMP
+        """,
+        (row["id"], position, error[:500], row["processed_at"]),
+    )
+
+
+def sync() -> dict:
+    """Export every episode that needs it. Safe to call repeatedly and from several processes."""
+    if not enabled():
+        return {"exported": 0, "failed": 0, "skipped": "disabled"}
+    try:
+        folder = check_export_dir()
+    except ExportUnavailable as exc:
+        logger.warning("OpenSwim export skipped: %s", exc)
+        return {"exported": 0, "failed": 0, "skipped": str(exc)}
+    exported = failed = 0
+    with _lock():
+        with get_db_connection() as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='fork_exports'").fetchone():
+                return {"exported": 0, "failed": 0, "skipped": "not migrated"}
+            for row in _candidates(conn):
+                try:
+                    _export_one(conn, folder, row)
+                    exported += 1
+                    logger.info("OpenSwim export: episode %s -> %s", row["id"], export_dir())
+                except Exception as exc:  # noqa: BLE001 - never let exporting break processing
+                    failed += 1
+                    _record_failure(conn, row, f"{type(exc).__name__}: {exc}")
+                    logger.warning("OpenSwim export failed for episode %s: %s", row["id"], exc)
+                conn.commit()
+    return {"exported": exported, "failed": failed}
+
+
+# --- user actions (web) ----------------------------------------------------------------------------
+
+def list_exports() -> list[dict]:
+    """Rows for the OpenSwim page, in position order, with on-disk presence."""
+    try:
+        folder = check_export_dir(create=False)
+    except ExportUnavailable:
+        folder = None
+    with get_db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT x.*, e.title, e.pub_date, s.title AS show_title, s.id AS subscription_id
+            FROM fork_exports x
+            JOIN episodes e ON e.id = x.episode_id
+            JOIN subscriptions s ON s.id = e.subscription_id
+            WHERE x.status IN ('exported', 'pending', 'failed')
+            ORDER BY x.position ASC, x.id ASC
+            """
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["files"] = _files(row)
+        item["present"] = bool(folder) and bool(item["files"]) and all(
+            (folder / name).is_file() for name in item["files"])
+        result.append(item)
+    return result
+
+
+def queue_episode(episode_id: int) -> None:
+    """(Re-)add a completed episode to the export folder at the end of the list."""
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT status, local_filename FROM episodes WHERE id=?", (episode_id,)).fetchone()
+        if row is None:
+            raise LookupError("Episode not found")
+        if row["status"] != "completed" or not row["local_filename"]:
+            raise LookupError("Only downloaded, ad-free episodes can be exported")
+        existing = conn.execute("SELECT status, position FROM fork_exports WHERE episode_id=?", (episode_id,)).fetchone()
+        if existing and existing["status"] in ("exported", "pending"):
+            return
+        position = existing["position"] if existing and existing["status"] == "failed" else _next_position(conn)
+        conn.execute(
+            """
+            INSERT INTO fork_exports (episode_id, position, status, files, attempts, updated_at)
+            VALUES (?, ?, 'pending', '[]', 0, CURRENT_TIMESTAMP)
+            ON CONFLICT(episode_id) DO UPDATE SET status='pending', position=excluded.position, attempts=0,
+                error=NULL, cleared_at=NULL, updated_at=CURRENT_TIMESTAMP
+            """,
+            (episode_id, position),
+        )
+        conn.commit()
+
+
+def clear(episode_ids: list[int] | None = None) -> int:
+    """Delete the app's exported files (all, or for the given episodes) and mark them cleared.
+
+    Only names recorded in ``fork_exports.files`` are removed, and only from the export folder.
+    Published audio is never touched. Returns the number of episodes cleared.
+    """
+    folder = check_export_dir(create=False)
+    with _lock():
+        with get_db_connection() as conn:
+            query = "SELECT * FROM fork_exports WHERE status IN ('exported','pending','failed')"
+            params: tuple = ()
+            if episode_ids is not None:
+                if not episode_ids:
+                    return 0
+                query += f" AND episode_id IN ({','.join('?' * len(episode_ids))})"
+                params = tuple(int(i) for i in episode_ids)
+            rows = conn.execute(query, params).fetchall()
+            for row in rows:
+                for name in _files(row):
+                    try:
+                        _owned_path(folder, name).unlink(missing_ok=True)
+                    except ValueError:
+                        logger.warning("Refusing to delete unexpected export name %r", name)
+                conn.execute(
+                    "UPDATE fork_exports SET status='cleared', files='[]', cleared_at=CURRENT_TIMESTAMP, "
+                    "updated_at=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
+            conn.commit()
+    return len(rows)
+
+
+def retry_failed() -> int:
+    with get_db_connection() as conn:
+        count = conn.execute("UPDATE fork_exports SET status='pending', attempts=0, updated_at=CURRENT_TIMESTAMP "
+                             "WHERE status='failed'").rowcount
+        conn.commit()
+    return count

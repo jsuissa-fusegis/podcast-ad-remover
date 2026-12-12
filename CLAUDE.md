@@ -73,6 +73,7 @@ with FFmpeg, then atomically publishes the MP3 and regenerates the RSS feeds.
 | Web UI routes / templates / JS | `app/web/router.py`, `app/web/templates/`, `app/web/static/js/` |
 | JSON + audio API, `/api/v1` | `app/api/` |
 | Fork: episode picker (P1) | `app/core/episode_picker.py`, `app/web/episode_picker.py`, `_resume_point.html` |
+| Fork: OpenSwim export (P2) | `app/core/openswim_export.py` (sync from processor loop), `app/web/openswim.py`, `openswim.html`, `static/js/openswim.js` |
 | Fork: migrations | `app/infra/fork_migrations.py` (appended to `FORMAL_MIGRATIONS`; ids contain `fork`) |
 
 **Data layout:** `/data/db/podcasts.db`, `/data/podcasts/{slug}/episode-{id}/attempt-{token}/`

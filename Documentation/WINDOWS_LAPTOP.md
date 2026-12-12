@@ -181,3 +181,43 @@ full description.
 - Untick **Hide episodes before my resume point**, or switch to **Newest first**, whenever you want the
   full history. Your browser remembers both choices.
 - Some feeds only publish their most recent episodes, so older episodes can't be listed.
+
+## 8. OpenSwim export folder
+
+Every episode that finishes processing is **copied** into one flat folder, with numbered,
+headphone-friendly names:
+
+```
+001_The_History_Hour_-_Ep_4_Magna_Carta.mp3
+002_The_History_Hour_-_Ep_5_The_Black_Death.mp3
+```
+
+- **Where:** by default `.\data\openswim_ready` inside the checkout. To use another Windows folder,
+  set it in `.env` and run `docker compose up -d`:
+
+  ```
+  EXPORT_HOST_DIR=C:\Users\<you>\OpenSwim
+  ```
+
+  Use a dedicated folder. The app refuses folders that overlap its data, and it only ever deletes files
+  it created itself.
+- **When:** within about 10 seconds of an episode finishing (the processor checks every loop). Numbers
+  follow the order episodes finish. When you hand-pick with **Download & clean**, that is release
+  order.
+- **Names and tags:** names are ASCII, FAT32-safe and at most 100 characters. Each copy gets ID3 tags:
+  title, show (artist and album), track number = its number, year and genre "Podcast".
+- **Already-processed episodes:** open the podcast page, then choose **⋮ → Add to OpenSwim folder** on
+  the episode.
+- **The OpenSwim page** (sidebar) lists what's in the folder, with total length and size, and shows
+  anything missing or failed. **Export now** runs an export immediately, **Retry failed** retries
+  failures (each failure is retried 3 times automatically), and **Remove** deletes one episode's copy.
+  **Clear folder…** deletes every copy after you've loaded the headphones; numbering then restarts at
+  001.
+- The app's own ad-free audio, feeds and retention are not affected. If retention later deletes an
+  episode from the app, its exported copy stays in the folder until you remove it. A removed episode
+  is not exported again unless it is processed again or you add it back.
+- Turn exporting off with `EXPORT_ENABLED=false` in `.env`.
+
+**Copying to the headphones:** the OpenSwim Pro plays files in the order they were copied
+(section 6), so copy them **one at a time in number order** for now. A one-click in-order copy script
+comes with the ordering page (roadmap P3).

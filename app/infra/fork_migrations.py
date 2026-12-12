@@ -6,6 +6,7 @@ All fork migrations must be additive: older (upstream) code simply ignores them.
 """
 
 EPISODE_PICKER_MIGRATION = "20261212_fork_0001_episode_picker"
+OPENSWIM_EXPORT_MIGRATION = "20261212_fork_0002_openswim_export"
 
 FORK_MIGRATIONS = [
     (
@@ -20,6 +21,32 @@ FORK_MIGRATIONS = [
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """,
+        ],
+    ),
+    (
+        # Roadmap P2: one row per exported episode (files written to EXPORT_DIR).
+        # Rollback: unused by upstream code; `DROP TABLE fork_exports` removes it. Exported files in the
+        # export folder are plain copies and can be deleted by hand.
+        OPENSWIM_EXPORT_MIGRATION,
+        [
+            """
+            CREATE TABLE IF NOT EXISTS fork_exports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                episode_id INTEGER NOT NULL UNIQUE,
+                position INTEGER,
+                status TEXT NOT NULL DEFAULT 'pending',
+                files TEXT NOT NULL DEFAULT '[]',
+                bytes INTEGER,
+                duration INTEGER,
+                source_processed_at TEXT,
+                error TEXT,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                exported_at TIMESTAMP,
+                cleared_at TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_fork_exports_status_position ON fork_exports(status, position)",
         ],
     ),
 ]

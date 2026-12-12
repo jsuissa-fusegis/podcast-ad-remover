@@ -1305,6 +1305,12 @@ class Processor:
             
             try:
                 await self.publish_pending_feeds()
+                # Fork (roadmap P2): copy newly finished episodes into the OpenSwim folder.
+                try:
+                    from app.core.openswim_export import sync as openswim_sync
+                    await asyncio.to_thread(openswim_sync)
+                except Exception as export_error:  # never let exporting break processing
+                    logger.warning("OpenSwim export sync failed: %s", export_error)
                 from app.infra.database import get_db_connection
                 with get_db_connection() as conn:
                     deleted = conn.execute("SELECT id FROM episodes WHERE status='ignored' AND processing_step='cancellation requested'").fetchall()

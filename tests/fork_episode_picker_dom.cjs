@@ -82,6 +82,15 @@ async function main() {
   sheet.showModal = () => {};
   w.showActionSheet({stopPropagation() {}}, 4, false, false);
   assert.match(w.document.getElementById('action-sheet-content').innerHTML, /setResumePoint\(4\)/);
+  // Fork P2: only finished episodes can be added to the OpenSwim folder.
+  assert.doesNotMatch(w.document.getElementById('action-sheet-content').innerHTML, /addToOpenSwim/);
+  w.showActionSheet({stopPropagation() {}}, 3, false, false);
+  assert.match(w.document.getElementById('action-sheet-content').innerHTML, /addToOpenSwim\(3\)/);
+  calls.length = 0;
+  w.fetch = async (url, options = {}) => { calls.push({url: String(url), method: options.method}); return Response.json({status: 'ok', exported: 1, failed: 0}); };
+  await w.addToOpenSwim(3);
+  assert.deepEqual(calls, [{url: '/api/openswim/episodes/3', method: 'POST'}]);
+  assert.equal(messages.at(-1), 'Added to the OpenSwim folder.');
   dom.window.close();
 }
 
