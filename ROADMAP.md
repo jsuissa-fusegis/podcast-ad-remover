@@ -249,6 +249,9 @@ the OpenSwim page (`POST /api/openswim/settings`).
   §4). On 10 min of real podcast speech, beam 5 took 122 s against 51 s for beam 1 (**2.4× faster**,
   92% identical words); a silence filter and batching gained less and change segmentation. Added the
   `WHISPER_BEAM_SIZE` setting (code default 5; the fork's `env.example` sets 1).
+  The container sees all 8 CPUs (`8 8`, confirmed 2026-12-12), so the low utilization comes from the laptop
+  CPU itself (sustained power and thermal limits on a U-series chip), not the configuration. Next:
+  re-measure with `WHISPER_BEAM_SIZE=1`.
 - [x] **Batch hand-picks queue cleanly.** Verified in code: with the processor enabled the web
   process never processes (`process_queue` returns early), and the worker caps running jobs at
   **Concurrent downloads** (`count_running`/`claim_due(max_running=...)`). Twenty picked episodes
