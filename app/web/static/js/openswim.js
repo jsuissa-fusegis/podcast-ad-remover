@@ -18,8 +18,8 @@
             if (action === 'sync') {
                 const data = await openswimRequest('/api/openswim/sync');
                 appToast(`${data.exported} exported; ${data.failed} failed.`, {type: data.failed ? 'error' : 'success'});
-            } else if (action === 'reexport') {
-                if (!await appConfirm('Rebuild every file in the OpenSwim folder at its current number? Use this after changing the part length.')) return false;
+            } else if (action === 'reexport' || action === 'reexport-now') {
+                if (action === 'reexport' && !await appConfirm('Rebuild every file in the OpenSwim folder at its current number, using the current export settings?')) return false;
                 const data = await openswimRequest('/api/openswim/reexport');
                 appToast(`${data.exported} re-exported; ${data.failed} failed.`, {type: data.failed ? 'error' : 'success'});
             } else if (action === 'retry') {
@@ -44,6 +44,33 @@
         return true;
     }
     window.openswimAction = openswimAction;
+
+    // --- Export settings (fork roadmap P5) ---------------------------------------------------------
+    async function saveExportSettings(form) {
+        const values = {
+            max_part_minutes: Number(form.elements.max_part_minutes.value),
+            loudness: form.elements.loudness.value,
+            audio_format: form.elements.audio_format.value,
+        };
+        try {
+            await openswimRequest('/api/openswim/settings', values);
+        } catch (error) {
+            appToast(error.message, {type: 'error'});
+            return false;
+        }
+        const hasFiles = Boolean(document.querySelector('#openswim-rows tr[data-episode-id]'));
+        if (hasFiles && await appConfirm('Settings saved. Re-export the files already in the folder with the new settings now?')) {
+            return openswimAction('reexport-now');
+        }
+        appToast('Settings saved. New exports will use them.', {type: 'success'});
+        return true;
+    }
+    window.openswimSaveSettings = saveExportSettings;
+    document.addEventListener('submit', event => {
+        if (event.target.id !== 'export-settings-form') return;
+        event.preventDefault();
+        saveExportSettings(event.target);
+    });
 
     // --- Ordering (fork roadmap P3) ---------------------------------------------------------------
     const tbody = () => document.getElementById('openswim-rows');

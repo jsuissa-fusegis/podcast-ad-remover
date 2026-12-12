@@ -31,6 +31,8 @@ def library(isolated_data_dir, monkeypatch):
     monkeypatch.setattr(settings, "EXPORT_ENABLED", True)
     init_db()
     with get_db_connection() as conn:
+        # These fixtures use stand-in MP3 bytes, so exports are plain copies unless a test opts in.
+        conn.execute("INSERT INTO fork_settings (key, value) VALUES ('export.loudness','off'), ('export.audio_format','original')")
         conn.execute("INSERT INTO users (id,username,password_hash) VALUES (91,'owner','x'), (92,'reader','x')")
         conn.execute("INSERT INTO subscriptions (id,feed_url,title,slug,owner_user_id) VALUES "
                      "(1,'https://example.com/f','Café Talk: History/Now','cafe',91)")
@@ -193,9 +195,35 @@ def test_queue_episode_rejects_unfinished_episodes(library):
         ox.queue_episode(999)
 
 
-def test_processor_loop_runs_export_sync():
+def test_processor_loop_runs_export_sync_in_the_background():
     source = Path("app/core/processor.py").read_text()
-    assert "from app.core.openswim_export import sync as openswim_sync" in source
+    assert "start_background_sync(self)" in source
+
+
+def test_background_sync_runs_one_at_a_time(monkeypatch):
+    import asyncio
+    import threading
+    release = threading.Event()
+    calls = []
+
+    def slow_sync():
+        calls.append(1)
+        release.wait(5)
+
+    monkeypatch.setattr(ox, "sync", slow_sync)
+    owner = SimpleNamespace()
+
+    async def scenario():
+        assert ox.start_background_sync(owner) is True
+        await asyncio.sleep(0.05)
+        assert ox.start_background_sync(owner) is False  # still running: no second copy
+        release.set()
+        await owner._openswim_sync_task
+        assert ox.start_background_sync(owner) is True
+        await owner._openswim_sync_task
+
+    asyncio.run(scenario())
+    assert len(calls) == 2
 
 
 # --- HTTP ------------------------------------------------------------------------------------------
@@ -217,6 +245,7 @@ def client(library):
 def test_page_lists_exports_and_actions(client, library):
     empty = client.get("/openswim")
     assert empty.status_code == 200 and "Nothing exported yet" in empty.text
+    assert "not a writable directory" not in empty.text and library.is_dir()  # fresh install: folder created
     assert client.post("/api/openswim/sync").json()["exported"] == 2
     page = client.get("/openswim")
     assert page.status_code == 200
@@ -441,7 +470,108 @@ def test_split_without_pauses_cuts_at_equal_lengths(library, monkeypatch):
 def test_reexport_endpoint_and_page_note(client, library):
     client.post("/api/openswim/sync")
     page = client.get("/openswim").text
-    assert 'data-openswim-action="reexport"' in page and "longer than 60 minutes are split" in page
+    assert 'data-openswim-action="reexport"' in page and 'name="max_part_minutes" min="0" max="600" step="1" value="60"' in page
     response = client.post("/api/openswim/reexport").json()
     assert response["requeued"] == 2 and response["exported"] == 2
     assert sorted(os.listdir(library)) == [V1, R2]
+
+
+
+# --- P5: export settings, loudness and format --------------------------------------------------------
+
+def test_export_settings_defaults_and_validation(isolated_data_dir, monkeypatch):
+    monkeypatch.setattr(settings, "EXPORT_MAX_PART_MINUTES", 45)
+    init_db()
+    assert ox.export_settings() == {"max_part_minutes": 45, "loudness": "running", "audio_format": "speech"}
+    assert ox.needs_processing(ox.export_settings())
+    saved = ox.save_export_settings({"max_part_minutes": "0", "loudness": "standard"})
+    assert saved == {"max_part_minutes": 0, "loudness": "standard", "audio_format": "speech"}
+    assert ox.export_settings() == saved
+    for bad in ({"max_part_minutes": 3}, {"max_part_minutes": 700}, {"max_part_minutes": "x"},
+                {"loudness": "loud"}, {"audio_format": "flac"}):
+        with pytest.raises(ValueError):
+            ox.save_export_settings(bad)
+    assert ox.export_settings() == saved
+    ox.save_export_settings({"loudness": "off", "audio_format": "original"})
+    assert not ox.needs_processing(ox.export_settings())
+
+
+def test_settings_api_and_page(client, library):
+    page = client.get("/openswim").text
+    assert 'id="export-settings-form"' in page and 'name="max_part_minutes"' in page
+    assert '<option value="off" selected>' in page and '<option value="original" selected>' in page
+    response = client.post("/api/openswim/settings", json={"max_part_minutes": 50, "loudness": "running", "audio_format": "speech"})
+    assert response.status_code == 200 and response.json()["settings"]["max_part_minutes"] == 50
+    assert client.post("/api/openswim/settings", json={"max_part_minutes": 2}).status_code == 422
+    page = client.get("/openswim").text
+    assert 'value="50"' in page and '<option value="running" selected>' in page and '<option value="speech" selected>' in page
+
+
+@needs_ffmpeg
+def test_running_loudness_and_speech_format(library, tmp_path):
+    from mutagen.mp3 import MP3
+    quiet = tmp_path / "quiet.mp3"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "aevalsrc=exprs='0.02*sin(2*PI*300*t)*(1+0.8*sin(2*PI*0.2*t))':s=44100:c=stereo:d=60",
+                    "-c:a", "libmp3lame", "-b:a", "192k", str(quiet)], check=True)
+    assert ox.measure_loudness(quiet, []) < -30
+    out = tmp_path / "out.mp3"
+    info = ox.process_audio(quiet, out, {"loudness": "running", "audio_format": "speech", "max_part_minutes": 0})
+    assert info["gain_db"] > 10
+    assert abs(ox.measure_loudness(out, []) - (-14)) < 1.5
+    audio = MP3(out).info
+    assert audio.channels == 1 and audio.bitrate == 96000 and abs(audio.length - 60) < 0.5
+
+    standard = tmp_path / "standard.mp3"
+    ox.process_audio(quiet, standard, {"loudness": "standard", "audio_format": "stereo", "max_part_minutes": 0})
+    assert abs(ox.measure_loudness(standard, []) - (-16)) < 1.5
+    assert MP3(standard).info.channels == 2 and MP3(standard).info.bitrate == 128000
+
+
+def _loudness_stats(path):
+    """(integrated LUFS, loudness range LU, true peak dBFS) via FFmpeg ebur128."""
+    import re
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af",
+                          "ebur128=framelog=quiet:peak=true", "-f", "null", "-"], capture_output=True, text=True).stderr
+    last = lambda pattern: float(re.findall(pattern, log)[-1])
+    return last(r"I:\s+(-?[\d.]+) LUFS"), last(r"LRA:\s+(-?[\d.]+) LU"), last(r"Peak:\s+(-?[\d.]+) dBFS")
+
+
+@needs_ffmpeg
+def test_running_mode_evens_out_dynamics_without_clipping(tmp_path):
+    # Speech-like bursts alternating between quiet and loud minutes (a wide loudness range).
+    source = tmp_path / "dynamic.mp3"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "aevalsrc=exprs='(0.05+0.6*gt(mod(t,60),30))*sin(2*PI*180*t)*(0.6+0.4*sin(2*PI*3*t))*gt(mod(t,4),0.6)'"
+                    ":s=44100:c=stereo:d=180", "-c:a", "libmp3lame", "-b:a", "128k", str(source)], check=True)
+    _src_i, src_lra, _ = _loudness_stats(source)
+    running, standard = tmp_path / "running.mp3", tmp_path / "standard.mp3"
+    ox.process_audio(source, running, {"loudness": "running", "audio_format": "speech", "max_part_minutes": 0})
+    ox.process_audio(source, standard, {"loudness": "standard", "audio_format": "speech", "max_part_minutes": 0})
+    run_i, run_lra, run_peak = _loudness_stats(running)
+    std_i, std_lra, std_peak = _loudness_stats(standard)
+    assert abs(run_i - (-14)) < 1.5 and abs(std_i - (-16)) < 1.5
+    assert run_lra < std_lra - 3          # compression narrows the gap between quiet and loud passages
+    assert std_lra > src_lra - 3          # standard keeps the dynamics
+    assert run_peak <= -1.0 and std_peak <= -1.0   # no clipping after mono downmix and MP3 encoding
+
+
+@needs_ffmpeg
+def test_processed_long_episode_is_split_mono_and_tagged(library, monkeypatch):
+    from mutagen.mp3 import MP3
+    source = Path(settings.PODCASTS_DIR) / "cafe/episode-2/attempt-a/processed.mp3"
+    _tone_with_pauses(source, 300, [(140, 143)])
+    ox.save_export_settings({"max_part_minutes": 5, "loudness": "running", "audio_format": "compact"})
+    monkeypatch.setattr(ox, "MAX_PART_LIMITS", (1, 600))
+    with get_db_connection() as conn:  # 3-minute parts for a short test file
+        conn.execute("UPDATE fork_settings SET value='3' WHERE key='export.max_part_minutes'")
+        conn.commit()
+    ox.sync()
+    files = [library / name for name in json.loads(rows()[2]["files"])]
+    assert [f.name for f in files] == ["001_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part1.mp3",
+                                       "001_Cafe_Talk_History_Now_-_Ep_2_Vikings_Part2.mp3"]
+    assert abs(ox.audio_duration(files[0]) - 141.5) < 0.6
+    for f in files:
+        assert MP3(f).info.channels == 1 and MP3(f).info.bitrate == 64000
+    assert str(ID3(files[1])["TIT2"]) == "Ep 2 — Vikings (Part 2 of 2)"
+    assert not [n for n in os.listdir(library) if n.startswith(".")]  # no work/partial files left

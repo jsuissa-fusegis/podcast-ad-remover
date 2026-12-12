@@ -103,6 +103,30 @@ async function main() {
   assert.deepEqual(calls, [{url: '/api/openswim/order', body: {episode_ids: [13, 11, 10, 1, 2, 12]}}]);
   assert.equal(messages.at(-1).message, 'Order saved; 4 file(s) renumbered.');
   assert.equal(barShown(), false);
+
+  // --- P5 export settings form.
+  const form = w.document.getElementById('export-settings-form');
+  form.elements.max_part_minutes.value = '45';
+  form.elements.loudness.value = 'standard';
+  form.elements.audio_format.value = 'compact';
+  calls.length = 0;
+  confirmAnswer = true;
+  w.fetch = async (url, options) => {
+    calls.push({url, body: options.body ? JSON.parse(options.body) : undefined});
+    if (url === '/api/openswim/settings') return Response.json({status: 'ok', settings: {}});
+    return Response.json({status: 'ok', exported: 2, failed: 0, requeued: 2});
+  };
+  assert.equal(await w.openswimSaveSettings(form), true);
+  assert.deepEqual(calls[0], {url: '/api/openswim/settings', body: {max_part_minutes: 45, loudness: 'standard', audio_format: 'compact'}});
+  assert.equal(calls[1].url, '/api/openswim/reexport');  // rows exist and the re-export prompt was accepted
+  confirmAnswer = false;
+  calls.length = 0;
+  assert.equal(await w.openswimSaveSettings(form), true);
+  assert.equal(calls.length, 1);
+  assert.equal(messages.at(-1).message, 'Settings saved. New exports will use them.');
+  w.fetch = async () => Response.json({detail: 'Part length must be 0 (never split) or between 5 and 600 minutes'}, {status: 422});
+  assert.equal(await w.openswimSaveSettings(form), false);
+  assert.match(messages.at(-1).message, /Part length must be/);
   dom.window.close();
 }
 
