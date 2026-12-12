@@ -46,8 +46,10 @@ and the export can be rebuilt from published audio at any time.
 - [x] **Find out how the OpenSwim Pro orders playback.** *(tested 2026-12-12)* **Result: it plays in
   copy (FAT32 write) order, not filename order.** The files were copied as 003, 001, 002 and played as
   3 beeps, 1, then 2. So `001_` prefixes alone can't control order, and dragging a whole folder in
-  Explorer gives an unpredictable order. P3's sequential copy step is **required**. Not yet
-  recorded: resume after power-off, and how subfolders are handled.
+  Explorer gives an unpredictable order. P3's sequential copy step is **required**. **Resume:** the
+  headphones pick up where playback was paused (confirmed 2026-12-12). Still untested: whether resume
+  survives adding, removing or replacing files (matters for P3's clear-and-recopy), and how subfolders
+  are handled.
 - [x] **Harden the laptop deployment.** *(2026-12-11)* The compose port binds to
   `${PAR_BIND_ADDRESS:-127.0.0.1}`, so it is localhost-only by default. `.gitattributes` keeps LF
   for text files. Login and LAN steps are in `Documentation/WINDOWS_LAPTOP.md` §3. Still to do on
