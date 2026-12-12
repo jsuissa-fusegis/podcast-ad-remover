@@ -238,8 +238,12 @@ the OpenSwim page (`POST /api/openswim/settings`).
   for upstream.
 
 **Performance**
-- [ ] **Laptop benchmark.** Recommended settings are in the guide (§4); still to do: measure one
-  hour of audio on the laptop and record it here.
+- [~] **Laptop benchmark.** *First run, 2026-12-12:* a ~54-min episode took **1,952.9 s (32.5 min)**
+  to transcribe, about 1.7× faster than real time. That's slower than expected for `base`/`int8`/6
+  threads on an i7-10710U (roughly 6–12 min). Suspects to check: precision still `float32`, a bigger
+  model, the threads setting, WSL CPU allocation, or power plan throttling. Re-measure after checking
+  (guide §4). The ad detection that followed hit a transient Gemini 503, and the built-in retry
+  schedule reused the transcript.
 - [x] **Batch hand-picks queue cleanly.** Verified in code: with the processor enabled the web
   process never processes (`process_queue` returns early), and the worker caps running jobs at
   **Concurrent downloads** (`count_running`/`claim_due(max_running=...)`). Twenty picked episodes
