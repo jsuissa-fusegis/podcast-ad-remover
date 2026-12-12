@@ -66,8 +66,8 @@
                         }} play{% if ep.listen_count != 1 %}s{% endif %}</span>{% endif %}</span>
             </h3>
 
-            {# Fork (roadmap P1): two-line description preview, shown in list view only. #}
-            {% if ep.description %}<p class="fork-desc-preview">{{ ep.description|striptags|truncate(240) }}</p>{% endif %}
+            {# Fork (roadmap P1): two-line description preview, shown in list view only; hover shows the full text. #}
+            {% if ep.description %}<p class="fork-desc-preview" title="{{ ep.description|striptags|truncate(4000) }}">{{ ep.description|striptags|truncate(240) }}</p>{% endif %}
 
             <!-- Description & AI (Click to Expand Entire Block) -->
             <div id="episode-description-{{ ep.id }}" class="mb-4 text-sm leading-relaxed text-text-secondary cursor-pointer group/ep-desc relative"

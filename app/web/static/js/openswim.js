@@ -22,13 +22,13 @@
                 const data = await openswimRequest('/api/openswim/retry');
                 appToast(`${data.exported} exported; ${data.failed} still failing.`, {type: data.failed ? 'error' : 'success'});
             } else if (action === 'remove') {
-                if (!await appConfirm('Remove this episode from the OpenSwim folder? The ad-free episode in the app is kept.')) return false;
-                await openswimRequest('/api/openswim/clear', {episode_ids: [Number(episodeId)]});
-                appToast('Removed from the folder.', {type: 'success'});
+                if (!await appConfirm('Remove this episode from the OpenSwim folder and delete it from the app? Your resume point is kept, and you can download it again later.', {danger: true})) return false;
+                await openswimRequest('/api/openswim/clear', {episode_ids: [Number(episodeId)], delete_source: true});
+                appToast('Removed from the folder and the app.', {type: 'success'});
             } else if (action === 'clear-all') {
-                if (!await appConfirm('Delete every exported file from the OpenSwim folder? Do this after copying them to the headphones. The ad-free episodes in the app are kept.', {danger: true})) return false;
-                const data = await openswimRequest('/api/openswim/clear', {episode_ids: null});
-                appToast(`Cleared ${data.cleared} episode(s).`, {type: 'success'});
+                if (!await appConfirm('Delete every episode in the OpenSwim folder, both the copies and the episodes in the app? Do this after loading the headphones. Your resume points are kept.', {danger: true})) return false;
+                const data = await openswimRequest('/api/openswim/clear', {episode_ids: null, delete_source: true});
+                appToast(`Cleared ${data.cleared} episode(s); deleted ${data.deleted} from the app.`, {type: 'success'});
             } else {
                 return false;
             }

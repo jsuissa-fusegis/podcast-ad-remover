@@ -327,11 +327,12 @@ def queue_episode(episode_id: int) -> None:
         conn.commit()
 
 
-def clear(episode_ids: list[int] | None = None) -> int:
+def clear(episode_ids: list[int] | None = None) -> list[int]:
     """Delete the app's exported files (all, or for the given episodes) and mark them cleared.
 
     Only names recorded in ``fork_exports.files`` are removed, and only from the export folder.
-    Published audio is never touched. Returns the number of episodes cleared.
+    Published audio is not touched here (the web action may also delete it through the processor's
+    normal episode deletion). Returns the ids of the episodes cleared.
     """
     folder = check_export_dir(create=False)
     with _lock():
@@ -340,7 +341,7 @@ def clear(episode_ids: list[int] | None = None) -> int:
             params: tuple = ()
             if episode_ids is not None:
                 if not episode_ids:
-                    return 0
+                    return []
                 query += f" AND episode_id IN ({','.join('?' * len(episode_ids))})"
                 params = tuple(int(i) for i in episode_ids)
             rows = conn.execute(query, params).fetchall()
@@ -354,7 +355,7 @@ def clear(episode_ids: list[int] | None = None) -> int:
                     "UPDATE fork_exports SET status='cleared', files='[]', cleared_at=CURRENT_TIMESTAMP, "
                     "updated_at=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
             conn.commit()
-    return len(rows)
+    return [row["episode_id"] for row in rows]
 
 
 def retry_failed() -> int:

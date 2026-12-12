@@ -125,11 +125,11 @@ def test_reprocessed_episode_replaces_its_file_at_the_same_position(library):
 def test_clear_removes_only_recorded_files_and_is_not_reexported(library):
     ox.sync()
     (library / "my-notes.txt").write_text("keep me")
-    assert ox.clear([2]) == 1
+    assert ox.clear([2]) == [2]
     assert not (library / "001_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3").exists()
     assert rows()[2]["status"] == "cleared"
     assert ox.sync()["exported"] == 0  # cleared stays cleared
-    assert ox.clear() == 1
+    assert ox.clear() == [1]
     assert os.listdir(library) == ["my-notes.txt"]
     # Numbering restarts once the folder has been emptied.
     ox.queue_episode(2)
@@ -245,3 +245,25 @@ def test_openswim_page_javascript(client, library):
     result = subprocess.run([shutil.which("node"), "tests/fork_openswim_dom.cjs"], input=page.text,
                             text=True, encoding="utf-8", capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_clear_with_delete_source_removes_the_apps_audio_but_keeps_history(client, library):
+    from app.core.statistics import record_completion
+    client.post("/api/openswim/sync")
+    with get_db_connection() as conn:
+        record_completion(conn, 2)
+        conn.commit()
+    source = Path(settings.PODCASTS_DIR) / "cafe/episode-2/attempt-a/processed.mp3"
+    assert source.exists()
+    result = client.post("/api/openswim/clear", json={"episode_ids": [2], "delete_source": True}).json()
+    assert result == {"status": "ok", "cleared": 1, "deleted": 1}
+    assert not source.exists()
+    with get_db_connection() as conn:
+        assert conn.execute("SELECT status FROM episodes WHERE id=2").fetchone()[0] == "ignored"
+        assert conn.execute("SELECT 1 FROM processing_history WHERE episode_id=2").fetchone()
+    # Episode 1 (not cleared) keeps its export and its audio.
+    assert (Path(settings.PODCASTS_DIR) / "cafe/episode-1/attempt-a/processed.mp3").exists()
+    assert rows()[1]["status"] == "exported"
+    # Without delete_source the app's audio stays.
+    client.post("/api/openswim/clear", json={"episode_ids": [1]})
+    assert (Path(settings.PODCASTS_DIR) / "cafe/episode-1/attempt-a/processed.mp3").exists()

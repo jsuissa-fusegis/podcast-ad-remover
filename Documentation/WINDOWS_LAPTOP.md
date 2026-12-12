@@ -153,8 +153,8 @@ Delete the test files from the headphones afterwards.
 ## 7. Hand-picking episodes (episode picker)
 
 Each podcast's page lists every episode the feed publishes, **oldest first**, in an iTunes-style list.
-Each row shows the release date, runtime, title and a two-line description; click a row to read the
-full description.
+Each row shows the release date, runtime, title and a two-line description. Hover over the
+description to see it in full, or click the row to expand it.
 
 **One-time setup, so nothing downloads by itself:**
 
@@ -209,13 +209,16 @@ headphone-friendly names:
 - **Already-processed episodes:** open the podcast page, then choose **⋮ → Add to OpenSwim folder** on
   the episode.
 - **The OpenSwim page** (sidebar) lists what's in the folder, with total length and size, and shows
-  anything missing or failed. **Export now** runs an export immediately, **Retry failed** retries
-  failures (each failure is retried 3 times automatically), and **Remove** deletes one episode's copy.
-  **Clear folder…** deletes every copy after you've loaded the headphones; numbering then restarts at
-  001.
-- The app's own ad-free audio, feeds and retention are not affected. If retention later deletes an
-  episode from the app, its exported copy stays in the folder until you remove it. A removed episode
-  is not exported again unless it is processed again or you add it back.
+  anything missing or failed. **Export now** runs an export immediately, and **Retry failed** retries
+  failures (each failure is retried 3 times automatically).
+- **Remove** (one episode) and **Clear folder…** (everything, after you've loaded the headphones)
+  delete the exported copy **and the episode in the app**, the same as **Ignore episode and remove
+  files**. Your resume point is kept, so the episode list still starts after it. To get an episode
+  back, select it and choose **Download & clean**. Numbering restarts at 001 after the folder is
+  cleared.
+- Exporting itself never changes the app's audio, feeds or retention. If retention deletes an episode
+  from the app first, its exported copy stays in the folder until you remove it. A removed episode is
+  not exported again unless it is processed again or you add it back.
 - Turn exporting off with `EXPORT_ENABLED=false` in `.env`.
 
 **Copying to the headphones:** the OpenSwim Pro plays files in the order they were copied

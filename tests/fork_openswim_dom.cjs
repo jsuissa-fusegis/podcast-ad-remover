@@ -28,7 +28,7 @@ async function main() {
   const removeButton = w.document.querySelector('[data-openswim-action="remove"]');
   const id = Number(removeButton.dataset.episodeId);
   assert.equal(await w.openswimAction('remove', String(id)), true);
-  assert.deepEqual(calls.at(-1).body, {episode_ids: [id]});
+  assert.deepEqual(calls.at(-1).body, {episode_ids: [id], delete_source: true});
 
   // Declining the confirmation sends nothing; clear-all asks with danger styling and sends null.
   confirmAnswer = false;
@@ -38,7 +38,7 @@ async function main() {
   assert.equal(confirms.at(-1).options.danger, true);
   confirmAnswer = true;
   assert.equal(await w.openswimAction('clear-all'), true);
-  assert.deepEqual(calls.at(-1).body, {episode_ids: null});
+  assert.deepEqual(calls.at(-1).body, {episode_ids: null, delete_source: true});
 
   // Server errors surface as toasts.
   assert.equal(await w.openswimAction('retry'), false);
