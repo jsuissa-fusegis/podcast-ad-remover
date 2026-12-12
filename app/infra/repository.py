@@ -775,8 +775,14 @@ class EpisodeRepository:
             return [dict(row) for row in rows]
 
     @staticmethod
-    def _episode_filter(subscription_id, search=None, filter='all'):
+    def _episode_filter(subscription_id, search=None, filter='all', hide_before=None):
         clauses, params = ['subscription_id = ?'], [subscription_id]
+        if hide_before is not None:
+            # Fork (roadmap P1): hide episodes released before the resume point.
+            from app.core.episode_picker import hide_before_clause
+            clause, extra = hide_before_clause(hide_before)
+            clauses.append(clause)
+            params.extend(extra)
         if search:
             clauses.append("title LIKE ? ESCAPE '\\'")
             params.append('%' + search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%')
@@ -791,13 +797,14 @@ class EpisodeRepository:
         clauses.append(filters[filter])
         return ' AND '.join(clauses), params
 
-    def get_by_subscription_paginated(self, subscription_id: int, limit: int = 20, offset: int = 0, search: str = None, filter: str = 'all') -> list:
-        where, params = self._episode_filter(subscription_id, search, filter)
+    def get_by_subscription_paginated(self, subscription_id: int, limit: int = 20, offset: int = 0, search: str = None, filter: str = 'all', order: str = 'newest', hide_before=None) -> list:
+        from app.core.episode_picker import order_clause  # fork (roadmap P1)
+        where, params = self._episode_filter(subscription_id, search, filter, hide_before)
         with get_db_connection() as conn:
-            return conn.execute(f'SELECT * FROM episodes WHERE {where} ORDER BY pub_date DESC, id DESC LIMIT ? OFFSET ?', (*params, max(1, min(100, limit)), max(0, offset))).fetchall()
+            return conn.execute(f'SELECT * FROM episodes WHERE {where} ORDER BY {order_clause(order)} LIMIT ? OFFSET ?', (*params, max(1, min(100, limit)), max(0, offset))).fetchall()
 
-    def count_by_subscription(self, subscription_id: int, search: str = None, filter: str = 'all') -> int:
-        where, params = self._episode_filter(subscription_id, search, filter)
+    def count_by_subscription(self, subscription_id: int, search: str = None, filter: str = 'all', hide_before=None) -> int:
+        where, params = self._episode_filter(subscription_id, search, filter, hide_before)
         with get_db_connection() as conn:
             return conn.execute(f'SELECT COUNT(*) FROM episodes WHERE {where}', params).fetchone()[0]
 

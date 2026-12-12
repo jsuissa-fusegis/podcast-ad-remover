@@ -201,6 +201,31 @@
     </div>
 </div>
 
+{# Fork (roadmap P1): iTunes-style ordering and resume point. #}
+<div id="episode-picker" class="mb-6 flex flex-wrap gap-3 items-center justify-center md:justify-between text-sm">
+    <div class="flex flex-wrap items-center gap-4">
+        <label class="flex items-center gap-2">
+            <span class="text-text-muted font-semibold">Order</span>
+            <select id="episode-order" class="select text-sm" aria-label="Episode order">
+                <option value="oldest" {% if picker.order == 'oldest' %}selected{% endif %}>Oldest first</option>
+                <option value="newest" {% if picker.order == 'newest' %}selected{% endif %}>Newest first</option>
+            </select>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="hide-older" {% if picker.hide_older %}checked{% endif %}
+                class="rounded border-ink/20 bg-surface-base text-primary-500 focus:ring-primary-500">
+            <span>Hide episodes before my resume point</span>
+        </label>
+    </div>
+    <div class="flex items-center gap-2 text-text-muted" id="resume-point-wrap">
+        <span id="resume-point" role="status" aria-live="polite">{% with resume=picker.resume %}{% include "_resume_point.html" %}{% endwith %}</span>
+        {% if can_manage_subscription %}
+        <button type="button" id="clear-resume-point" class="text-link font-semibold hover:underline"
+            {% if not (picker.resume and picker.resume.source == 'manual') %}hidden{% endif %}>Clear marker</button>
+        {% endif %}
+    </div>
+</div>
+
 <div class="flex items-center justify-between gap-3 w-full">
     <!-- Search Input -->
     <div class="relative flex-1 md:w-80">
@@ -517,7 +542,50 @@
     }
 </style>
 
-<div class="grid grid-cols-1 md:grid-cols-2 gap-8 mt-12 mb-20" id="episodes-grid" data-view="grid">
+<style>
+    /* Fork (roadmap P1): absolute release date and a description preview line. */
+    #episodes-grid .episode-card .date-relative { display: none !important; }
+    #episodes-grid .episode-card .fork-desc-preview { display: none; }
+
+    #episodes-grid[data-view="list"] .episode-card {
+        grid-template-areas:
+            "check date dur title actions"
+            ".     .    .   prev  .      "
+            "desc  desc desc desc desc";
+    }
+    #episodes-grid[data-view="list"] .date-absolute {
+        grid-area: date;
+        display: flex;
+        align-items: center;
+        height: 52px;
+        font-weight: 700;
+        color: var(--text-primary);
+        font-size: 0.75rem;
+        white-space: nowrap;
+    }
+    #episodes-grid[data-view="list"] .episode-card:not(.expanded) .fork-desc-preview {
+        grid-area: prev;
+        display: block;
+        margin: -0.5rem 0 0.75rem;
+        padding: 0 1.5rem;
+        font-size: 0.8rem;
+        line-height: 1.35;
+        color: var(--text-muted);
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+    }
+    @media (max-width: 768px) {
+        #episodes-grid[data-view="list"] .episode-card {
+            grid-template-areas: "check title actions" ". prev prev" "desc desc desc" !important;
+        }
+        #episodes-grid[data-view="list"] .date-absolute { display: none !important; }
+        #episodes-grid[data-view="list"] .episode-card:not(.expanded) .fork-desc-preview { margin-top: 0.25rem; padding: 0 0.5rem; }
+    }
+</style>
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-8 mt-12 mb-20" id="episodes-grid" data-view="list">
     {% include "_episode_cards.html" %}
 </div>
 
@@ -556,7 +624,7 @@
     </div>
 </dialog>
 
-<script type="application/json" id="episode-page-data">{{ {'offset': episodes|length, 'pageSize': page_size|default(20), 'subscriptionId': subscription.id, 'total': total_episodes|default(0), 'hasProcessing': has_processing.value, 'canManage': can_manage_subscription}|tojson }}</script>
+<script type="application/json" id="episode-page-data">{{ {'offset': episodes|length, 'pageSize': page_size|default(20), 'subscriptionId': subscription.id, 'total': total_episodes|default(0), 'hasProcessing': has_processing.value, 'canManage': can_manage_subscription, 'order': picker.order, 'hideOlder': picker.hide_older, 'resume': picker.resume}|tojson }}</script>
 <script src="/static/js/episode-player.js?v={{ static_asset_version('js/episode-player.js') }}" defer></script>
 <script src="/static/js/episodes.js?v={{ static_asset_version('js/episodes.js') }}" defer></script>
 <!-- Batch Actions Toolbar -->
@@ -582,6 +650,15 @@
         </button>
 
         <div class="h-6 w-px bg-ink/20 shrink-0 mx-1"></div>
+
+        <button onclick="batchDownload()"
+            class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-on-brand text-sm font-bold shadow-lg flex items-center gap-2 transition-all whitespace-nowrap">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
+                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            Download &amp; clean
+        </button>
 
         <button onclick="batchReprocess()"
             class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-on-brand text-sm font-bold shadow-lg flex items-center gap-2 transition-all">

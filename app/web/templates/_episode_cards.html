@@ -18,6 +18,7 @@
             <!-- Metadata Row -->
             <div class="episode-metadata flex justify-between items-start mb-3">
                 <div class="episode-meta-values flex items-center gap-2 text-[11px] font-bold tracking-wider text-text-muted uppercase">
+                    <span class="date-absolute">{% if ep.pub_date %}{{ ep.pub_date|local_time('date') }}{% else %}Undated{% endif %}</span>
                     <span class="date-relative">{{ ep.pub_date|local_time('relative') }}</span>
                     <span class="text-text-primary/10 dot-separator">•</span>
                     <span>{{ format_duration(ep.duration) }}</span>
@@ -64,6 +65,9 @@
                         class="ml-3 text-link text-[11px] font-bold tracking-wider uppercase">{{ ep.listen_count
                         }} play{% if ep.listen_count != 1 %}s{% endif %}</span>{% endif %}</span>
             </h3>
+
+            {# Fork (roadmap P1): two-line description preview, shown in list view only. #}
+            {% if ep.description %}<p class="fork-desc-preview">{{ ep.description|striptags|truncate(240) }}</p>{% endif %}
 
             <!-- Description & AI (Click to Expand Entire Block) -->
             <div id="episode-description-{{ ep.id }}" class="mb-4 text-sm leading-relaxed text-text-secondary cursor-pointer group/ep-desc relative"

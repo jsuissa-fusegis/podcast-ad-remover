@@ -217,6 +217,9 @@ app.include_router(subscriptions.router, prefix="/api")
 app.include_router(ai_api_router, prefix="/api/v1")
 app.include_router(audio_routes.router)  # Dynamic audio serving with listen tracking
 app.include_router(web_router.router)
+# Fork (roadmap P1): episode picker resume-point endpoints.
+from app.web.episode_picker import router as episode_picker_router  # noqa: E402
+app.include_router(episode_picker_router)
 
 # Mount static files
 app.mount("/feeds", StaticFiles(directory=settings.FEEDS_DIR), name="feeds")

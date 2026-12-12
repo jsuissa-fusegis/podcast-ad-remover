@@ -2655,9 +2655,13 @@ async def view_subscription(request: Request, id: int):
     # Initial page size for lazy loading
     INITIAL_PAGE_SIZE = 20
     
+    # Fork (roadmap P1): oldest first, starting from the resume point (last processed or marked).
+    from app.core.episode_picker import resume_point
+    resume = resume_point(id)
+    hide_before = resume['pub_date'] if resume else None
     # Get first batch of episodes using pagination
-    episodes = ep_repo.get_by_subscription_paginated(id, limit=INITIAL_PAGE_SIZE, offset=0)
-    total_episodes = ep_repo.count_by_subscription(id)
+    episodes = ep_repo.get_by_subscription_paginated(id, limit=INITIAL_PAGE_SIZE, offset=0, order='oldest', hide_before=hide_before)
+    total_episodes = ep_repo.count_by_subscription(id, hide_before=hide_before)
     has_more = total_episodes > INITIAL_PAGE_SIZE
     
 
@@ -2703,11 +2707,12 @@ async def view_subscription(request: Request, id: int):
             "page_size": INITIAL_PAGE_SIZE,
             "settings": global_settings,
             "artwork_url": effective_artwork_url(sub),
+            "picker": {"order": "oldest", "hide_older": True, "resume": resume},
         }
     )
 
 @router.get("/api/subscriptions/{id}/episodes")
-async def get_subscription_episodes_api(request: Request, id: int, limit: int = 20, offset: int = 0, search: str = None, filter: str = 'all', user = Depends(require_auth)):
+async def get_subscription_episodes_api(request: Request, id: int, limit: int = 20, offset: int = 0, search: str = None, filter: str = 'all', order: str = 'newest', hide_older: bool = False, user = Depends(require_auth)):
     """Return episodes for a subscription as JSON for lazy loading. Supports search by title."""
     sub = sub_repo.get_by_id(id)
     if not sub:
@@ -2715,9 +2720,14 @@ async def get_subscription_episodes_api(request: Request, id: int, limit: int = 
     
     if limit < 1 or limit > 100 or offset < 0 or filter not in {'all','completed','manual','not-downloaded','ignored','played'}:
         raise HTTPException(422, 'Invalid episode pagination or filter')
+    if order not in {'newest', 'oldest'}:  # fork (roadmap P1)
+        raise HTTPException(422, 'Invalid episode order')
+    from app.core.episode_picker import resume_point
+    resume = resume_point(id)
+    hide_before = resume['pub_date'] if (resume and hide_older) else None
     # Filter before pagination, with the same predicates for the count.
-    episodes = ep_repo.get_by_subscription_paginated(id, limit=limit, offset=offset, search=search, filter=filter)
-    total = ep_repo.count_by_subscription(id, search=search, filter=filter)
+    episodes = ep_repo.get_by_subscription_paginated(id, limit=limit, offset=offset, search=search, filter=filter, order=order, hide_before=hide_before)
+    total = ep_repo.count_by_subscription(id, search=search, filter=filter, hide_before=hide_before)
     
     # Convert sqlite rows to dicts, every timestamp Z-suffixed for the browser
     episodes_data = [with_utc_timestamps(ep) for ep in episodes]
@@ -2733,7 +2743,10 @@ async def get_subscription_episodes_api(request: Request, id: int, limit: int = 
         "limit": limit,
         "search": search,
         "has_more": offset + len(episodes) < total,
-        "subscription_slug": sub.slug
+        "subscription_slug": sub.slug,
+        "order": order,
+        "resume": resume,
+        "resume_html": templates.get_template('_resume_point.html').render(resume=resume),
     }
 
 @router.post("/subscriptions/{id}/settings")

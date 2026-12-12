@@ -11,6 +11,14 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
     let searchDebounceTimer = null;
 
     let currentFilter = localStorage.getItem('episode-filter-preference') || 'all';
+
+    // Fork (roadmap P1): order and resume-point hiding, remembered per browser.
+    function readPreference(key) { try { return localStorage.getItem(key); } catch { return null; } }
+    function writePreference(key, value) { try { localStorage.setItem(key, value); } catch { /* storage unavailable */ } }
+    let currentOrder = ['oldest', 'newest'].includes(readPreference('episode-order-preference'))
+        ? readPreference('episode-order-preference') : episodePage.order;
+    let hideOlder = readPreference('episode-hide-older') === null
+        ? Boolean(episodePage.hideOlder) : readPreference('episode-hide-older') === 'true';
     let pageRequest = null;
     let pageSequence = 0;
     let retryReset = false;
@@ -28,7 +36,7 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
         grid.setAttribute('aria-busy', 'true');
         if (button) button.disabled = true;
         if (count) count.textContent = 'Loading episodes…';
-        const params = new URLSearchParams({limit: pageSize, offset: reset ? 0 : currentOffset, search: currentSearchTerm, filter: currentFilter});
+        const params = new URLSearchParams({limit: pageSize, offset: reset ? 0 : currentOffset, search: currentSearchTerm, filter: currentFilter, order: currentOrder, hide_older: String(hideOlder)});
         try {
             const response = await fetch(`/api/subscriptions/${subscriptionId}/episodes?${params}`, {signal: controller.signal, headers: {Accept: 'application/json'}});
             if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Could not load episodes. Please retry.');
@@ -38,6 +46,7 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
             if (reset) grid.replaceChildren();
             grid.insertAdjacentHTML('beforeend', data.html);
             formatEpisodeDates(grid);
+            if ('resume' in data) renderResumePoint(data.resume, data.resume_html);
             currentOffset = (reset ? 0 : currentOffset) + data.episodes.length;
             totalEpisodes = data.total;
             retryReset = false;
@@ -152,6 +161,82 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
         else await fetchEpisodePage(true);
     }
     function batchReprocess() { return batchAction('reprocess'); }
+
+    // Fork (roadmap P1): queue selected not-yet-downloaded episodes, oldest release first, so the
+    // processor (which claims jobs in queue order) cleans them chronologically.
+    const DOWNLOADABLE = ['unprocessed', 'ignored', 'failed', 'deleted'];
+    async function batchDownload() {
+        const cards = Array.from(document.querySelectorAll('.episode-checkbox:checked'), cb => cb.closest('.episode-card')).filter(Boolean);
+        const eligible = cards.filter(card => DOWNLOADABLE.includes(card.dataset.status))
+            .sort((a, b) => (a.dataset.date || '\uffff').localeCompare(b.dataset.date || '\uffff'));
+        const skipped = cards.length - eligible.length;
+        if (!eligible.length) {
+            appToast('Nothing to download: the selected episodes are already downloaded, queued or processing.', {type: 'error'});
+            return;
+        }
+        const note = skipped ? ` ${skipped} already downloaded, queued or processing will be skipped.` : '';
+        if (!await appConfirm(`Download and remove ads from ${eligible.length} episode(s), oldest first?${note}`)) return;
+        let completed = 0;
+        const failed = [];
+        for (const card of eligible) {
+            const id = card.id.replace('card-', '');
+            try {
+                await managementRequest(`/episodes/${id}/download`);
+                const checkbox = card.querySelector('.episode-checkbox');
+                if (checkbox) checkbox.checked = false;
+                completed++;
+            } catch (error) { failed.push(`${id}: ${error.message}`); }
+        }
+        appToast(`${completed} queued; ${failed.length} failed.${failed.length ? ' Failed items remain selected. ' + failed.join('; ') : ''}`, {type: failed.length ? 'error' : 'success', timeout: 10000});
+        if (failed.length) updateBatchActions();
+        else await fetchEpisodePage(true);
+    }
+
+    // The server renders the label (dates as hydratable <time> elements, already escaped).
+    function renderResumePoint(resume, html) {
+        episodePage.resume = resume;
+        const label = document.getElementById('resume-point');
+        if (label && typeof html === 'string') {
+            label.innerHTML = html;
+            formatEpisodeDates(label);
+        }
+        const clear = document.getElementById('clear-resume-point');
+        if (clear) clear.hidden = !(resume && resume.source === 'manual');
+    }
+    async function setResumePoint(id) {
+        try {
+            const data = await managementRequest(`/api/subscriptions/${subscriptionId}/resume-point?episode_id=${encodeURIComponent(id)}`);
+            renderResumePoint(data.resume, data.resume_html);
+            appToast('The list now starts from this episode.', {type: 'success'});
+            await fetchEpisodePage(true);
+        } catch (error) { appToast(error.message, {type: 'error'}); }
+    }
+    async function clearResumePoint() {
+        try {
+            const data = await managementRequest(`/api/subscriptions/${subscriptionId}/resume-point`, 'DELETE');
+            renderResumePoint(data.resume, data.resume_html);
+            appToast('Marker cleared.', {type: 'success'});
+            await fetchEpisodePage(true);
+        } catch (error) { appToast(error.message, {type: 'error'}); }
+    }
+    function setEpisodeOrder(order) {
+        if (!['oldest', 'newest'].includes(order)) return;
+        currentOrder = order;
+        writePreference('episode-order-preference', order);
+        return fetchEpisodePage(true);
+    }
+    function setHideOlder(value) {
+        hideOlder = Boolean(value);
+        writePreference('episode-hide-older', String(hideOlder));
+        return fetchEpisodePage(true);
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const order = document.getElementById('episode-order');
+        const hide = document.getElementById('hide-older');
+        if (order) { order.value = currentOrder; order.addEventListener('change', () => setEpisodeOrder(order.value)); }
+        if (hide) { hide.checked = hideOlder; hide.addEventListener('change', () => setHideOlder(hide.checked)); }
+        document.getElementById('clear-resume-point')?.addEventListener('click', clearResumePoint);
+    });
     function batchDelete() { return batchAction('ignore'); }
 
     function filterEpisodes(filter) {
@@ -234,6 +319,10 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
         if (['pending', 'processing', 'rate_limited'].includes(status)) {
             html += `<button onclick="closeActionSheet(); cancelEpisode(${episodeId})" class="w-full text-left px-4 py-3 text-sm font-semibold hover:bg-ink/5 rounded-xl">Cancel processing</button>`;
         }
+        html += `<button onclick="closeActionSheet(); setResumePoint(${episodeId})" class="w-full text-left px-4 py-3 text-sm font-semibold text-text-secondary hover:text-text-primary hover:bg-ink/5 rounded-xl flex items-center gap-3">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v18M5 4h11l-2 4 2 4H5"></path></svg>
+            Start list here
+        </button>`;
         html += `<button onclick="closeActionSheet(); processEpisode(${episodeId}, false)" class="w-full text-left px-4 py-3 text-sm font-semibold text-text-secondary hover:text-text-primary hover:bg-ink/5 rounded-xl flex items-center gap-3">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
             Full Reprocess
@@ -365,7 +454,7 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
         }
 
         // Init view (using v4 to force the new Grid default)
-        const savedView = localStorage.getItem('episodes-view-mode-v4') || 'grid';
+        const savedView = localStorage.getItem('episodes-view-mode-v4') || 'list'; // fork: iTunes-style list by default
         setEpisodeView(savedView);
 
         // Attach listeners
@@ -385,6 +474,9 @@ const episodePage = JSON.parse(document.getElementById('episode-page-data').text
 
 document.addEventListener('DOMContentLoaded', () => {
     const sheet = document.getElementById('action-sheet');
+    // Fork: one refetch covers a saved filter, order or hide preference that differs from the server render.
+    const pickerChanged = currentOrder !== episodePage.order || hideOlder !== Boolean(episodePage.hideOlder);
     if (currentFilter !== 'all') filterEpisodes(currentFilter);
+    else if (pickerChanged) fetchEpisodePage(true);
     sheet?.addEventListener('cancel', event => { event.preventDefault(); closeActionSheet(); });
 });
