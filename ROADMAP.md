@@ -238,7 +238,11 @@ the OpenSwim page (`POST /api/openswim/settings`).
   for upstream.
 
 **Performance**
-- [~] **Laptop benchmark.** *First run, 2026-12-12:* a ~54-min episode took **1,952.9 s (32.5 min)**
+- [x] **Laptop benchmark.** *Result, 2026-12-12, beam 1: 52:25 episode transcribed in **502.2 s
+  (8.4 min, 6.3× faster than real time)**, against 1,952.9 s (1.7×) for ~54 min at beam 5. That's 3.8×
+  overall: about 2.4× from `WHISPER_BEAM_SIZE=1`, the rest likely from Lenovo's performance mode.
+  The CPU sustains 1.5–2.5 GHz under load (a 15 W power limit). The recommended settings are final.*
+  History: *First run, 2026-12-12:* a ~54-min episode took **1,952.9 s (32.5 min)**
   to transcribe, about 1.7× faster than real time. That's slower than expected for `base`/`int8`/6
   threads on an i7-10710U (roughly 6–12 min). Suspects to check: precision still `float32`, a bigger
   model, the threads setting, WSL CPU allocation, or power plan throttling. Re-measure after checking

@@ -98,6 +98,11 @@ memory=8GB
 processors=8
 ```
 
+**Measured on this laptop (2026-12-12):** a 52-minute episode transcribes in about 8.4 minutes with
+these settings and `WHISPER_BEAM_SIZE=1`, against 32.5 minutes with upstream's beam 5. Under
+sustained load the CPU runs at 1.5–2.5 GHz (its 15 W power limit). On Lenovo, Vantage's Extreme
+Performance mode (or Fn+Q) helps on mains power.
+
 **If transcription seems slow,** watch the container's CPU while an episode transcribes. With 6
 threads it should use about 500–550% (measured on 6 cores). If it stays around 150–250%, check how
 many CPUs the container actually sees:
