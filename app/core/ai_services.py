@@ -266,7 +266,7 @@ class Transcriber:
             # We transcribe the CLEAN audio path
             segments_generator, info = self.model.transcribe(
                 clean_audio_path,
-                beam_size=5
+                beam_size=settings.WHISPER_BEAM_SIZE  # fork: configurable (upstream: 5)
             )
 
             logger.info(f"Detected language: {info.language} with probability {info.language_probability}")
@@ -356,7 +356,7 @@ class Transcriber:
                 logger.debug(f"Chunk {i} boundaries: {merge_start:.2f}s to {merge_end:.2f}s")
 
                 # Transcribe chunk
-                segments_generator, info = self.model.transcribe(chunk_path, beam_size=5)
+                segments_generator, info = self.model.transcribe(chunk_path, beam_size=settings.WHISPER_BEAM_SIZE)  # fork
 
                 chunk_segments_count = 0
                 for segment in segments_generator:

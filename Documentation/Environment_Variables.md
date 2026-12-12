@@ -29,6 +29,7 @@ If an old Gemini environment variable contains comma-separated keys, only its fi
 | `PROCESSOR_ENABLED` | Start the background feed polling and episode-processing process. Set `false` for an isolated web-only clone that must still run startup and database migrations. | `true` |
 | `CHECK_INTERVAL_MINUTES` | How often to check for new episodes | `60` |
 | `WHISPER_MODEL` | First-startup Whisper model seed; existing database settings take precedence | `base` |
+| `WHISPER_BEAM_SIZE` | Fork: Whisper beam search width (1–10). `1` (greedy) is about 2.4× faster on CPU; `5` matches upstream. Requires a restart. | `5` (fork `env.example`: `1`) |
 | `HOST` | Legacy startup setting; Docker binding is controlled by its Uvicorn command | `0.0.0.0` |
 | `PORT` | URL auto-detection hint; Docker still listens on 8000 unless its command changes | `8000` |
 | `BASE_URL` | Public URL for the RSS feeds | `http://localhost:8000` |

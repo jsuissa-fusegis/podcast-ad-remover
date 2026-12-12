@@ -164,3 +164,47 @@ def test_sync_removes_stale_temporaries_but_nothing_else(isolated_data_dir, monk
     ox.sync()
     assert sorted(os.listdir(export)) == [".hidden-user-file", "001_Show_-_Ep.mp3", "notes.partial"]
     assert not old.exists() and fresh.exists()
+
+
+# --- Performance: configurable Whisper beam size -------------------------------------------------------
+
+@pytest.mark.parametrize("beam", [1, 5])
+def test_whisper_beam_size_setting_reaches_single_and_chunked_transcription(tmp_path, monkeypatch, beam):
+    from types import SimpleNamespace
+    from app.core.ai_services import Transcriber
+    from app.core.audio import AudioProcessor
+    monkeypatch.setattr(settings, "WHISPER_BEAM_SIZE", beam)
+    seen = []
+
+    def transcribe(path, **kwargs):
+        seen.append(kwargs.get("beam_size"))
+        segment = SimpleNamespace(id=0, start=0.0, end=1.0, text="hi", seek=0, tokens=[], temperature=0,
+                                  avg_logprob=0, compression_ratio=1, no_speech_prob=0)
+        return iter([segment]), SimpleNamespace(language="en", language_probability=1.0)
+
+    def prepare(source, destination, **kwargs):
+        open(destination, "wb").close()
+
+    def chunks(*args, **kwargs):
+        paths = [str(tmp_path / f"c{i}.wav") for i in range(2)]
+        for path in paths:
+            open(path, "wb").close()
+        return paths
+
+    monkeypatch.setattr(AudioProcessor, "prepare_for_transcription", prepare)
+    monkeypatch.setattr(AudioProcessor, "create_audio_chunks", chunks)
+    worker = Transcriber()
+    worker.model = SimpleNamespace(transcribe=transcribe)
+    monkeypatch.setattr(worker, "load_model", lambda *a, **k: None)
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    monkeypatch.setattr(AudioProcessor, "get_duration", lambda path: 60.0)
+    worker._transcribe_local(str(audio), runtime_settings={"ffmpeg_threads": 0})
+    worker._transcribe_chunked(str(audio), 2500.0, None)
+    assert seen == [beam, beam, beam]
+
+
+def test_whisper_beam_size_defaults_and_env_example():
+    from pathlib import Path
+    assert Settings.model_fields["WHISPER_BEAM_SIZE"].default == 5  # upstream behaviour unless configured
+    assert "WHISPER_BEAM_SIZE=1" in Path("env.example").read_text()
