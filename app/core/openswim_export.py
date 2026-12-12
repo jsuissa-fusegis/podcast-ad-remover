@@ -123,6 +123,24 @@ def write_tags(path: Path, *, title: str, show: str, track: int, year: str | Non
     tags.save(path, v2_version=3)
 
 
+def set_track_number(path: Path, track: int) -> None:
+    """Update only the ID3 track number (used when the list is reordered)."""
+    from mutagen.id3 import ID3, ID3NoHeaderError, TRCK
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    tags.setall("TRCK", [TRCK(encoding=3, text=str(track))])
+    tags.save(path, v2_version=3)
+
+
+def export_names(position: int, show: str, title: str, ext: str, count: int) -> list[str]:
+    """Names for an episode's ``count`` files: one plain name, or ``_Part1``.. for split episodes."""
+    if count <= 1:
+        return [export_filename(position, show, title, ext=ext)]
+    return [export_filename(position, show, title, part=i, ext=ext) for i in range(1, count + 1)]
+
+
 # --- source audio --------------------------------------------------------------------------------
 
 def published_audio(local_filename: str) -> Path:
@@ -261,6 +279,7 @@ def sync() -> dict:
         with get_db_connection() as conn:
             if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='fork_exports'").fetchone():
                 return {"exported": 0, "failed": 0, "skipped": "not migrated"}
+            _finish_reorder(conn, folder)
             for row in _candidates(conn):
                 try:
                     _export_one(conn, folder, row)
@@ -272,6 +291,94 @@ def sync() -> dict:
                     logger.warning("OpenSwim export failed for episode %s: %s", row["id"], exc)
                 conn.commit()
     return {"exported": exported, "failed": failed}
+
+
+# --- reordering ----------------------------------------------------------------------------------
+
+_REORDER_TEMP = re.compile(r"^\.reorder-(\d+)-(\d+)\.tmp$")
+
+
+def _reorder_temp(episode_id: int, index: int) -> str:
+    return f".reorder-{episode_id}-{index}.tmp"
+
+
+def _finish_reorder(conn, folder: Path) -> int:
+    """Rename any ``.reorder-*`` temporaries to the names the database now records.
+
+    Reordering moves affected files to temporaries, commits the new numbering, then calls this.
+    After a crash at any point, calling it again (sync does) completes the job. Returns files renamed.
+    """
+    renamed = 0
+    for temp in sorted(folder.glob(".reorder-*.tmp")):
+        match = _REORDER_TEMP.match(temp.name)
+        if not match:
+            continue
+        episode_id, index = int(match.group(1)), int(match.group(2))
+        row = conn.execute("SELECT position, files FROM fork_exports WHERE episode_id=?", (episode_id,)).fetchone()
+        names = _files(row) if row else []
+        if index >= len(names):
+            logger.warning("Leaving unexpected reorder temporary %s", temp.name)
+            continue
+        target = _owned_path(folder, names[index])
+        os.replace(temp, target)
+        if target.suffix.lower() == ".mp3" and row["position"]:
+            try:
+                set_track_number(target, row["position"])
+            except Exception as exc:  # noqa: BLE001 - a stale tag must not block the rename
+                logger.warning("Could not update track number on %s: %s", target.name, exc)
+        renamed += 1
+    return renamed
+
+
+def reorder(episode_ids: list[int]) -> dict:
+    """Renumber the export list to the given episode order (1..N) and rename the files to match.
+
+    ``episode_ids`` must list exactly the episodes currently shown on the OpenSwim page; otherwise
+    ValueError (the page is stale). Pending and failed rows only change number.
+    """
+    ids = [int(i) for i in episode_ids]
+    folder = check_export_dir(create=False)
+    with _lock():
+        with get_db_connection() as conn:
+            _finish_reorder(conn, folder)
+            rows = {
+                r["episode_id"]: r for r in conn.execute(
+                    """
+                    SELECT x.*, e.title, s.title AS show_title
+                    FROM fork_exports x
+                    JOIN episodes e ON e.id = x.episode_id
+                    JOIN subscriptions s ON s.id = e.subscription_id
+                    WHERE x.status IN ('exported', 'pending', 'failed')
+                    """
+                )
+            }
+            if len(set(ids)) != len(ids) or set(ids) != set(rows):
+                raise ValueError("The export list changed. Reload the page and try again.")
+            plan = []
+            for position, episode_id in enumerate(ids, start=1):
+                row = rows[episode_id]
+                old = _files(row)
+                ext = Path(old[0]).suffix.lower() if old else ".mp3"
+                new = export_names(position, row["show_title"] or "", row["title"] or "", ext, len(old)) if old else []
+                plan.append((episode_id, position, old, new))
+
+            # Phase 1: move every file whose name changes out of the way (no collisions possible).
+            moved = 0
+            for episode_id, _position, old, new in plan:
+                if old == new:
+                    continue
+                for index, name in enumerate(old):
+                    source = _owned_path(folder, name)
+                    if source.exists():
+                        os.replace(source, folder / _reorder_temp(episode_id, index))
+                        moved += 1
+            # Phase 2: record the new numbering, then rename temporaries to their final names.
+            for episode_id, position, _old, new in plan:
+                conn.execute("UPDATE fork_exports SET position=?, files=?, updated_at=CURRENT_TIMESTAMP "
+                             "WHERE episode_id=?", (position, json.dumps(new), episode_id))
+            conn.commit()
+            renamed = _finish_reorder(conn, folder)
+    return {"episodes": len(plan), "renamed": renamed, "moved": moved}
 
 
 # --- user actions (web) ----------------------------------------------------------------------------
@@ -327,11 +434,12 @@ def queue_episode(episode_id: int) -> None:
         conn.commit()
 
 
-def clear(episode_ids: list[int] | None = None) -> int:
+def clear(episode_ids: list[int] | None = None) -> list[int]:
     """Delete the app's exported files (all, or for the given episodes) and mark them cleared.
 
     Only names recorded in ``fork_exports.files`` are removed, and only from the export folder.
-    Published audio is never touched. Returns the number of episodes cleared.
+    Published audio is not touched here (the web action may also delete it through the processor's
+    normal episode deletion). Returns the ids of the episodes cleared.
     """
     folder = check_export_dir(create=False)
     with _lock():
@@ -340,7 +448,7 @@ def clear(episode_ids: list[int] | None = None) -> int:
             params: tuple = ()
             if episode_ids is not None:
                 if not episode_ids:
-                    return 0
+                    return []
                 query += f" AND episode_id IN ({','.join('?' * len(episode_ids))})"
                 params = tuple(int(i) for i in episode_ids)
             rows = conn.execute(query, params).fetchall()
@@ -354,7 +462,7 @@ def clear(episode_ids: list[int] | None = None) -> int:
                     "UPDATE fork_exports SET status='cleared', files='[]', cleared_at=CURRENT_TIMESTAMP, "
                     "updated_at=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
             conn.commit()
-    return len(rows)
+    return [row["episode_id"] for row in rows]
 
 
 def retry_failed() -> int:

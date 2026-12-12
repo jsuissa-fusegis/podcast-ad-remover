@@ -28,7 +28,7 @@ async function main() {
   const removeButton = w.document.querySelector('[data-openswim-action="remove"]');
   const id = Number(removeButton.dataset.episodeId);
   assert.equal(await w.openswimAction('remove', String(id)), true);
-  assert.deepEqual(calls.at(-1).body, {episode_ids: [id]});
+  assert.deepEqual(calls.at(-1).body, {episode_ids: [id], delete_source: true});
 
   // Declining the confirmation sends nothing; clear-all asks with danger styling and sends null.
   confirmAnswer = false;
@@ -38,12 +38,71 @@ async function main() {
   assert.equal(confirms.at(-1).options.danger, true);
   confirmAnswer = true;
   assert.equal(await w.openswimAction('clear-all'), true);
-  assert.deepEqual(calls.at(-1).body, {episode_ids: null});
+  assert.deepEqual(calls.at(-1).body, {episode_ids: null, delete_source: true});
 
   // Server errors surface as toasts.
   assert.equal(await w.openswimAction('retry'), false);
   assert.deepEqual(messages.at(-1), {message: 'nope', type: 'error'});
   assert.equal(await w.openswimAction('bogus'), false);
+
+  // --- P3 ordering. Rendered rows: episode 2 (#001), episode 1 (#002), one show.
+  const body = w.document.getElementById('openswim-rows');
+  const ids = () => Array.from(body.querySelectorAll('tr[data-episode-id]'), r => Number(r.dataset.episodeId));
+  const numbers = () => Array.from(body.querySelectorAll('[data-position-cell]'), c => c.textContent);
+  const bar = w.document.getElementById('order-bar');
+  const barShown = () => !bar.hidden && !bar.classList.contains('hidden');
+  assert.deepEqual(ids(), [2, 1]);
+  assert.equal(barShown(), false);
+  assert.equal(w.openswimMoveRow(1, -1), true);
+  assert.deepEqual(ids(), [1, 2]);
+  assert.deepEqual(numbers(), ['001', '002']);
+  assert.equal(barShown(), true);
+  assert.equal(w.openswimMoveRow(1, -1), false);  // already first
+  w.openswimUndoOrder();
+  assert.deepEqual(ids(), [2, 1]);
+  assert.equal(barShown(), false);
+
+  // Buttons are wired through the delegated click handler.
+  body.querySelector('tr[data-episode-id="2"] [data-order-move="1"]').click();
+  assert.deepEqual(ids(), [1, 2]);
+  w.openswimUndoOrder();
+
+  // Drag placement: before/after the drop target.
+  assert.equal(w.openswimMoveBefore(1, 2, false), true);
+  assert.deepEqual(ids(), [1, 2]);
+  assert.equal(w.openswimMoveBefore(1, 2, true), true);
+  assert.deepEqual(ids(), [2, 1]);
+  assert.equal(w.openswimMoveBefore(1, 1, true), false);
+
+  // Quick sorts, using extra rows for two more shows.
+  const template = body.querySelector('tr[data-episode-id="1"]');
+  const extra = [[10, 'Alpha', '2023-05-01T00:00:00Z'], [11, 'Alpha', '2023-01-01T00:00:00Z'], [12, 'Zulu', ''], [13, 'Zulu', '2022-01-01T00:00:00Z']];
+  for (const [id, show, date] of extra) {
+    const row = template.cloneNode(true);
+    row.dataset.episodeId = String(id); row.dataset.show = show; row.dataset.date = date;
+    body.appendChild(row);
+  }
+  // Fixture rows: 1 = Café (2024-01), 2 = Café (2024-02).
+  for (const row of body.querySelectorAll('tr[data-episode-id="1"], tr[data-episode-id="2"]')) row.dataset.show = 'Cafe';
+  body.querySelector('tr[data-episode-id="1"]').dataset.date = '2024-01-01T00:00:00Z';
+  body.querySelector('tr[data-episode-id="2"]').dataset.date = '2024-02-01T00:00:00Z';
+  assert.deepEqual([...w.openswimSortedIds('release')], [13, 11, 10, 1, 2, 12]);        // undated last
+  assert.deepEqual([...w.openswimSortedIds('show')], [11, 10, 1, 2, 13, 12]);           // Alpha, Cafe, Zulu
+  assert.deepEqual([...w.openswimSortedIds('interleave')], [13, 11, 1, 12, 10, 2]);     // round-robin by earliest show
+  w.document.querySelector('[data-order-sort="release"]').click();
+  assert.deepEqual(ids(), [13, 11, 10, 1, 2, 12]);
+  assert.deepEqual(numbers(), ['001', '002', '003', '004', '005', '006']);
+
+  // Save posts the on-screen order.
+  calls.length = 0;
+  w.fetch = async (url, options) => {
+    calls.push({url, body: JSON.parse(options.body)});
+    return Response.json({status: 'ok', episodes: 6, renamed: 4, moved: 4});
+  };
+  assert.equal(await w.openswimSaveOrder(), true);
+  assert.deepEqual(calls, [{url: '/api/openswim/order', body: {episode_ids: [13, 11, 10, 1, 2, 12]}}]);
+  assert.equal(messages.at(-1).message, 'Order saved; 4 file(s) renumbered.');
+  assert.equal(barShown(), false);
   dom.window.close();
 }
 

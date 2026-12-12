@@ -127,22 +127,26 @@ and the export can be rebuilt from published audio at any time.
 
 ## P3: Order interface ("Headphones" page)
 
-- [ ] **Drag-to-reorder list of exported items.** Show show name, title, part, runtime and total
-  duration/size, plus remaining OpenSwim Pro capacity (32 GB; make this configurable). Use native
-  HTML5 drag-and-drop or a vendored SortableJS (no CDN, so it passes the frontend audit). Add
-  keyboard up/down buttons and touch support for phones.
-- [ ] **Apply order → renumber.** Clicking Apply renames the files to `001_…`, `002_…` to match the
-  list. Rename in two phases (to temporary names first) so a crash midway can't leave colliding
-  names, and make it safe to run twice.
-- [ ] **Copy to headphones in order (required: the device plays in copy order).** Generate a
-  PowerShell script (or a **Copy to headphones** button that writes one) that copies the exported
-  files to the OpenSwim drive **one at a time, in list order**, waiting for each to finish. Because
-  order is set at write time, reordering means clearing the device's podcast folder and copying
-  everything again. The script must ask for confirmation, delete only files it previously copied
-  (identified by the `NNN_` pattern or a manifest), and never format the device. It runs on Windows,
-  since Docker can't reliably see a USB drive plugged in after startup.
-- [ ] **Order defaults.** New exports go to the end of the list. Add helper sorts: "by release date",
-  "by show, then date", and "interleave shows".
+*Shipped 2026-12-12 on `fork/p3-ordering`.* Usage is in `Documentation/WINDOWS_LAPTOP.md` §9.
+
+- [x] **Drag-to-reorder list of exported items** on the OpenSwim page: native HTML5 drag and drop,
+  plus ↑/↓ buttons for keyboard and touch. The page shows the total length and size. Remaining
+  device capacity is **deferred**: the copy script checks free space on the headphones instead.
+- [x] **Apply order → renumber.** `POST /api/openswim/order` with the full list (a stale list is
+  rejected with 409). It renames in two phases: files whose name changes move to
+  `.reorder-<episode>-<n>.tmp`, the new numbering is committed, then the temporaries are renamed to
+  their final names and ID3 track numbers updated. `sync()` completes an interrupted reorder.
+  Re-saving the same order renames nothing.
+- [x] **Copy to headphones in order** (`scripts/windows/copy-to-openswim.ps1`). It auto-detects the
+  single removable drive (or `-Drive`) and refuses the system drive. It deletes only its own
+  `NNN.MP3` files from the target folder, copies one file at a time as 8.3 names `001.MP3`… (one FAT
+  directory entry each, so slot reuse after deletes can't reorder them), then verifies the raw
+  on-disk directory order. Options: `-DryRun`, `-Yes`, `-TargetFolder`, `-Source`, `-TargetPath`.
+  Tested on Windows PowerShell 5.1 with folder targets; **not yet tested on the real headphones**.
+- [x] **Order defaults.** New exports go to the end. Helper sorts: by release date, by show then
+  date, interleave shows (round-robin, shows ordered by their earliest episode).
+- [ ] **Confirm on the real headphones** that a second copy run (old files deleted, new ones copied)
+  plays in the new order, and whether resume survives it. Test subfolder playback (`-TargetFolder`).
 
 ## P4: Auto-splitting long episodes
 
@@ -210,6 +214,7 @@ and the export can be rebuilt from published audio at any time.
 | 2026-12-11 | Fork roadmap lives in root `ROADMAP.md`; upstream `Documentation/ROADMAP.md` is left untouched. |
 | 2026-12-11 | Splitting, naming and ordering apply to an export copy; published feed audio is unchanged. |
 | 2026-12-11 | Raised upstream's `filelock<4` cap to `<5` to take the 4.3.0 security fix (no 3.x fix exists). Revisit if upstream merges change the cap. |
+| 2026-12-12 | P3 copies to the device under 8.3 names (`001.MP3`). FAT reuses deleted directory slots and long names need several, so long names could play out of order after a re-copy. Titles live in ID3 tags. |
 | 2026-12-12 | P2 exports from the processor loop's sync step (one hook line in upstream code) instead of inside publication. Copies are independent of retention. Tags use `mutagen`, not FFmpeg, so they are testable without FFmpeg. |
 | 2026-12-12 | P1 resume point comes from `processing_history` (durable, never cleaned) plus an optional manual marker in a fork-only table; fork migrations live in `app/infra/fork_migrations.py`. |
 | 2026-12-12 | The OpenSwim Pro plays in copy order, so P3 includes a required in-order copy-to-device script. Filename numbers alone are not enough. |

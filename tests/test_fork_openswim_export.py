@@ -125,11 +125,11 @@ def test_reprocessed_episode_replaces_its_file_at_the_same_position(library):
 def test_clear_removes_only_recorded_files_and_is_not_reexported(library):
     ox.sync()
     (library / "my-notes.txt").write_text("keep me")
-    assert ox.clear([2]) == 1
+    assert ox.clear([2]) == [2]
     assert not (library / "001_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3").exists()
     assert rows()[2]["status"] == "cleared"
     assert ox.sync()["exported"] == 0  # cleared stays cleared
-    assert ox.clear() == 1
+    assert ox.clear() == [1]
     assert os.listdir(library) == ["my-notes.txt"]
     # Numbering restarts once the folder has been emptied.
     ox.queue_episode(2)
@@ -245,3 +245,98 @@ def test_openswim_page_javascript(client, library):
     result = subprocess.run([shutil.which("node"), "tests/fork_openswim_dom.cjs"], input=page.text,
                             text=True, encoding="utf-8", capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_clear_with_delete_source_removes_the_apps_audio_but_keeps_history(client, library):
+    from app.core.statistics import record_completion
+    client.post("/api/openswim/sync")
+    with get_db_connection() as conn:
+        record_completion(conn, 2)
+        conn.commit()
+    source = Path(settings.PODCASTS_DIR) / "cafe/episode-2/attempt-a/processed.mp3"
+    assert source.exists()
+    result = client.post("/api/openswim/clear", json={"episode_ids": [2], "delete_source": True}).json()
+    assert result == {"status": "ok", "cleared": 1, "deleted": 1}
+    assert not source.exists()
+    with get_db_connection() as conn:
+        assert conn.execute("SELECT status FROM episodes WHERE id=2").fetchone()[0] == "ignored"
+        assert conn.execute("SELECT 1 FROM processing_history WHERE episode_id=2").fetchone()
+    # Episode 1 (not cleared) keeps its export and its audio.
+    assert (Path(settings.PODCASTS_DIR) / "cafe/episode-1/attempt-a/processed.mp3").exists()
+    assert rows()[1]["status"] == "exported"
+    # Without delete_source the app's audio stays.
+    client.post("/api/openswim/clear", json={"episode_ids": [1]})
+    assert (Path(settings.PODCASTS_DIR) / "cafe/episode-1/attempt-a/processed.mp3").exists()
+
+
+# --- P3: reordering ----------------------------------------------------------------------------------
+
+V1 = "001_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3"
+R2 = "002_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"
+
+
+def test_reorder_renumbers_files_and_track_tags(library):
+    ox.sync()
+    assert sorted(os.listdir(library)) == [V1, R2]
+    result = ox.reorder([1, 2])
+    assert result["episodes"] == 2 and result["renamed"] == 2
+    assert sorted(os.listdir(library)) == ["001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3",
+                                           "002_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3"]
+    first = ID3(library / "001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3")
+    assert str(first["TIT2"]) == "Ep 1: Rome?" and str(first["TRCK"]) == "1"
+    assert str(ID3(library / "002_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3")["TRCK"]) == "2"
+    state = rows()
+    assert (state[1]["position"], state[2]["position"]) == (1, 2)
+    assert json.loads(state[1]["files"]) == ["001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]
+    # Saving the same order again renames nothing.
+    assert ox.reorder([1, 2])["renamed"] == 0
+
+
+@pytest.mark.parametrize("ids", [[1], [1, 2, 2], [1, 2, 99], []])
+def test_reorder_rejects_a_stale_list(library, ids):
+    ox.sync()
+    with pytest.raises(ValueError):
+        ox.reorder(ids)
+    assert sorted(os.listdir(library)) == [V1, R2]
+
+
+def test_reorder_moves_pending_rows_without_files(library):
+    ox.sync()
+    ox.queue_episode(3)  # publication still pending, so it waits without a file
+    ox.reorder([3, 2, 1])
+    state = rows()
+    assert (state[3]["position"], state[2]["position"], state[1]["position"]) == (1, 2, 3)
+    assert sorted(os.listdir(library)) == ["002_Cafe_Talk_History_Now_-_Ep_2_Vikings.mp3",
+                                           "003_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]
+
+
+def test_sync_finishes_a_reorder_interrupted_after_commit(library):
+    ox.sync()
+    # Crash after phase 1 and the database commit: file parked under its temporary name.
+    os.replace(library / R2, library / ".reorder-1-0.tmp")
+    with get_db_connection() as conn:
+        conn.execute("UPDATE fork_exports SET position=3, files=? WHERE episode_id=1",
+                     (json.dumps(["003_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]),))
+        conn.commit()
+    ox.sync()
+    assert sorted(os.listdir(library)) == [V1, "003_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]
+    assert str(ID3(library / "003_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3")["TRCK"]) == "3"
+
+
+def test_sync_restores_a_reorder_interrupted_before_commit(library):
+    ox.sync()
+    os.replace(library / R2, library / ".reorder-1-0.tmp")  # database still has the old name
+    ox.sync()
+    assert sorted(os.listdir(library)) == [V1, R2]
+
+
+def test_order_api_and_page(client, library):
+    client.post("/api/openswim/sync")
+    page = client.get("/openswim").text
+    assert 'id="openswim-rows"' in page and 'data-order-sort="interleave"' in page
+    assert "scripts\\windows\\copy-to-openswim.ps1" in page
+    response = client.post("/api/openswim/order", json={"episode_ids": [1, 2]})
+    assert response.status_code == 200 and response.json()["renamed"] == 2
+    assert client.post("/api/openswim/order", json={"episode_ids": [1]}).status_code == 409
+    page = client.get("/openswim").text
+    assert page.index("Ep 1: Rome?") < page.index("Ep 2 — Vikings")

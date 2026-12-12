@@ -59,12 +59,38 @@ async def openswim_retry(user=Depends(require_admin)):
 
 
 @router.post("/api/openswim/clear")
-async def openswim_clear(episode_ids: list[int] | None = Body(default=None, embed=True), user=Depends(require_admin)):
+async def openswim_clear(episode_ids: list[int] | None = Body(default=None, embed=True),
+                         delete_source: bool = Body(default=False, embed=True), user=Depends(require_admin)):
+    """Remove exported copies; with ``delete_source`` also delete the app's ad-free audio.
+
+    Source deletion uses the processor's normal episode deletion (the same as "Ignore episode and
+    remove files"): the episode is marked ignored and its files are removed. Processing history, and
+    therefore the episode picker's resume point, is kept, so the episode can be downloaded again later.
+    """
     try:
         cleared = await asyncio.to_thread(openswim_export.clear, episode_ids)
     except openswim_export.ExportUnavailable as exc:
         raise HTTPException(409, str(exc)) from None
-    return {"status": "ok", "cleared": cleared}
+    deleted = 0
+    if delete_source and cleared:
+        from app.core.processor import Processor
+        processor = Processor()
+        for episode_id in cleared:
+            if await processor.delete_episode(episode_id):
+                deleted += 1
+    return {"status": "ok", "cleared": len(cleared), "deleted": deleted}
+
+
+@router.post("/api/openswim/order")
+async def openswim_order(episode_ids: list[int] = Body(..., embed=True), user=Depends(require_admin)):
+    """Renumber the export folder to the given order (fork roadmap P3)."""
+    try:
+        result = await asyncio.to_thread(openswim_export.reorder, episode_ids)
+    except openswim_export.ExportUnavailable as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {"status": "ok", **result}
 
 
 @router.post("/api/openswim/episodes/{episode_id}")

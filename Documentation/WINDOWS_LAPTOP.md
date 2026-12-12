@@ -153,8 +153,8 @@ Delete the test files from the headphones afterwards.
 ## 7. Hand-picking episodes (episode picker)
 
 Each podcast's page lists every episode the feed publishes, **oldest first**, in an iTunes-style list.
-Each row shows the release date, runtime, title and a two-line description; click a row to read the
-full description.
+Each row shows the release date, runtime, title and a two-line description. Hover over the
+description to see it in full, or click the row to expand it.
 
 **One-time setup, so nothing downloads by itself:**
 
@@ -209,15 +209,55 @@ headphone-friendly names:
 - **Already-processed episodes:** open the podcast page, then choose **⋮ → Add to OpenSwim folder** on
   the episode.
 - **The OpenSwim page** (sidebar) lists what's in the folder, with total length and size, and shows
-  anything missing or failed. **Export now** runs an export immediately, **Retry failed** retries
-  failures (each failure is retried 3 times automatically), and **Remove** deletes one episode's copy.
-  **Clear folder…** deletes every copy after you've loaded the headphones; numbering then restarts at
-  001.
-- The app's own ad-free audio, feeds and retention are not affected. If retention later deletes an
-  episode from the app, its exported copy stays in the folder until you remove it. A removed episode
-  is not exported again unless it is processed again or you add it back.
+  anything missing or failed. **Export now** runs an export immediately, and **Retry failed** retries
+  failures (each failure is retried 3 times automatically).
+- **Remove** (one episode) and **Clear folder…** (everything, after you've loaded the headphones)
+  delete the exported copy **and the episode in the app**, the same as **Ignore episode and remove
+  files**. Your resume point is kept, so the episode list still starts after it. To get an episode
+  back, select it and choose **Download & clean**. Numbering restarts at 001 after the folder is
+  cleared.
+- Exporting itself never changes the app's audio, feeds or retention. If retention deletes an episode
+  from the app first, its exported copy stays in the folder until you remove it. A removed episode is
+  not exported again unless it is processed again or you add it back.
 - Turn exporting off with `EXPORT_ENABLED=false` in `.env`.
 
-**Copying to the headphones:** the OpenSwim Pro plays files in the order they were copied
-(section 6), so copy them **one at a time in number order** for now. A one-click in-order copy script
-comes with the ordering page (roadmap P3).
+## 9. Ordering and copying to the headphones
+
+**Set the order** on the **OpenSwim** page:
+
+- Drag rows by the ⠿ handle, or use the ↑/↓ buttons (they work with the keyboard and on touch screens).
+- Quick sorts: **By release date**, **By show, then date**, or **Interleave shows** (one episode from
+  each show in turn, each show in release order).
+- Choose **Save order**. The files are renumbered `001_…`, `002_…` and their ID3 track numbers updated.
+  Only files whose number changes are renamed. **Undo** reverts unsaved changes.
+
+**Copy to the headphones:** plug them in by USB, then in PowerShell from the checkout folder run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\copy-to-openswim.ps1
+```
+
+The script:
+
+1. Reads the export folder (`EXPORT_HOST_DIR` from `.env`) in number order and shows the plan.
+2. Finds the headphones (the only removable drive; use `-Drive E:` if there are several) and refuses
+   the system drive.
+3. After you confirm, deletes the podcast files **it** copied last time (`001.MP3`, `002.MP3`, …).
+   Your other files on the headphones are never touched.
+4. Copies the new list **one file at a time**, as `001.MP3`, `002.MP3`, …
+5. Reads the headphones' folder back in on-disk order and confirms it matches.
+
+Why the short `001.MP3` names: the OpenSwim Pro plays in on-disk directory order. FAT32 reuses the
+slots of deleted files, and long filenames need several slots, so a new long-named file can land in an
+earlier gap and play out of order. Short names use exactly one slot, so each new file goes after the
+previous one. Episode titles and shows are kept in the ID3 tags.
+
+Options: `-DryRun` shows the plan without changing anything; `-Yes` skips the prompt;
+`-TargetFolder Podcasts` copies into a folder on the headphones instead of the root (worth testing
+whether the OpenSwim plays subfolders: the beep test in section 6 works for this too).
+
+If the script reports **WARNING: the headphones' directory order doesn't match**, run it again with
+`-TargetFolder Podcasts`, or move other files off the headphones first.
+
+After loading the headphones, use **Clear folder…** on the OpenSwim page to delete those episodes
+from the export folder and the app.

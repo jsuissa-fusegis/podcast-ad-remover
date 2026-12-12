@@ -22,13 +22,13 @@
                 const data = await openswimRequest('/api/openswim/retry');
                 appToast(`${data.exported} exported; ${data.failed} still failing.`, {type: data.failed ? 'error' : 'success'});
             } else if (action === 'remove') {
-                if (!await appConfirm('Remove this episode from the OpenSwim folder? The ad-free episode in the app is kept.')) return false;
-                await openswimRequest('/api/openswim/clear', {episode_ids: [Number(episodeId)]});
-                appToast('Removed from the folder.', {type: 'success'});
+                if (!await appConfirm('Remove this episode from the OpenSwim folder and delete it from the app? Your resume point is kept, and you can download it again later.', {danger: true})) return false;
+                await openswimRequest('/api/openswim/clear', {episode_ids: [Number(episodeId)], delete_source: true});
+                appToast('Removed from the folder and the app.', {type: 'success'});
             } else if (action === 'clear-all') {
-                if (!await appConfirm('Delete every exported file from the OpenSwim folder? Do this after copying them to the headphones. The ad-free episodes in the app are kept.', {danger: true})) return false;
-                const data = await openswimRequest('/api/openswim/clear', {episode_ids: null});
-                appToast(`Cleared ${data.cleared} episode(s).`, {type: 'success'});
+                if (!await appConfirm('Delete every episode in the OpenSwim folder, both the copies and the episodes in the app? Do this after loading the headphones. Your resume points are kept.', {danger: true})) return false;
+                const data = await openswimRequest('/api/openswim/clear', {episode_ids: null, delete_source: true});
+                appToast(`Cleared ${data.cleared} episode(s); deleted ${data.deleted} from the app.`, {type: 'success'});
             } else {
                 return false;
             }
@@ -40,6 +40,133 @@
         return true;
     }
     window.openswimAction = openswimAction;
+
+    // --- Ordering (fork roadmap P3) ---------------------------------------------------------------
+    const tbody = () => document.getElementById('openswim-rows');
+    const rows = () => Array.from(tbody()?.querySelectorAll('tr[data-episode-id]') || []);
+    const currentIds = () => rows().map(row => Number(row.dataset.episodeId));
+    let savedIds = null;
+
+    function refreshOrderState() {
+        if (savedIds === null) savedIds = currentIds();
+        rows().forEach((row, index) => {
+            const cell = row.querySelector('[data-position-cell]');
+            if (cell) cell.textContent = String(index + 1).padStart(3, '0');
+        });
+        const dirty = currentIds().join(',') !== savedIds.join(',');
+        const bar = document.getElementById('order-bar');
+        if (bar) { bar.hidden = !dirty; bar.classList.toggle('hidden', !dirty); }  // class beats .flex display
+        return dirty;
+    }
+
+    function placeRows(ids) {
+        if (savedIds === null) savedIds = currentIds();  // capture the saved order before the first change
+        const body = tbody();
+        const byId = new Map(rows().map(row => [Number(row.dataset.episodeId), row]));
+        ids.forEach(id => { const row = byId.get(Number(id)); if (row) body.appendChild(row); });
+        return refreshOrderState();
+    }
+
+    function moveRow(episodeId, delta) {
+        const ids = currentIds();
+        const from = ids.indexOf(Number(episodeId));
+        const to = from + Number(delta);
+        if (from < 0 || to < 0 || to >= ids.length) return false;
+        ids.splice(to, 0, ids.splice(from, 1)[0]);
+        placeRows(ids);
+        return true;
+    }
+
+    function moveBefore(dragId, targetId, after = false) {
+        const ids = currentIds();
+        dragId = Number(dragId); targetId = Number(targetId);
+        if (dragId === targetId || !ids.includes(dragId) || !ids.includes(targetId)) return false;
+        ids.splice(ids.indexOf(dragId), 1);
+        ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, dragId);
+        placeRows(ids);
+        return true;
+    }
+
+    // Undated episodes sort last; ISO timestamps compare correctly as strings.
+    const byDate = (a, b) => (a.dataset.date || '\uffff').localeCompare(b.dataset.date || '\uffff');
+
+    function sortedIds(mode) {
+        const list = rows();
+        if (mode === 'release') return list.sort(byDate).map(r => Number(r.dataset.episodeId));
+        if (mode === 'show') {
+            return list.sort((a, b) => (a.dataset.show || '').localeCompare(b.dataset.show || '', undefined, {sensitivity: 'base'}) || byDate(a, b))
+                .map(r => Number(r.dataset.episodeId));
+        }
+        if (mode === 'interleave') {
+            // Round-robin across shows, each show in release order; shows ordered by their earliest episode.
+            const groups = new Map();
+            list.sort(byDate).forEach(row => {
+                const key = row.dataset.show || '';
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(Number(row.dataset.episodeId));
+            });
+            const queues = Array.from(groups.values());
+            const result = [];
+            while (queues.some(q => q.length)) queues.forEach(q => { if (q.length) result.push(q.shift()); });
+            return result;
+        }
+        return currentIds();
+    }
+
+    function sortRows(mode) { return placeRows(sortedIds(mode)); }
+    function undoOrder() { if (savedIds) placeRows(savedIds); }
+
+    async function saveOrder() {
+        try {
+            const data = await openswimRequest('/api/openswim/order', {episode_ids: currentIds()});
+            appToast(`Order saved; ${data.renamed} file(s) renumbered.`, {type: 'success'});
+        } catch (error) {
+            appToast(error.message, {type: 'error'});
+            return false;
+        }
+        savedIds = currentIds();
+        refreshOrderState();
+        window.location.reload();
+        return true;
+    }
+
+    Object.assign(window, {openswimMoveRow: moveRow, openswimMoveBefore: moveBefore, openswimSortRows: sortRows,
+        openswimSortedIds: sortedIds, openswimSaveOrder: saveOrder, openswimUndoOrder: undoOrder,
+        openswimRefreshOrder: refreshOrderState});
+
+    document.addEventListener('click', event => {
+        const move = event.target.closest('[data-order-move]');
+        if (move) { moveRow(move.closest('tr').dataset.episodeId, move.dataset.orderMove); move.focus(); return; }
+        const sort = event.target.closest('[data-order-sort]');
+        if (sort) { sortRows(sort.dataset.orderSort); return; }
+        const action = event.target.closest('[data-order-action]');
+        if (action?.dataset.orderAction === 'undo') undoOrder();
+        if (action?.dataset.orderAction === 'save') { action.disabled = true; saveOrder().finally(() => { action.disabled = false; }); }
+    });
+
+    let dragId = null;
+    document.addEventListener('dragstart', event => {
+        const row = event.target.closest?.('tr[data-episode-id]');
+        if (!row) return;
+        dragId = row.dataset.episodeId;
+        row.classList.add('opacity-50');
+        if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', dragId); }
+    });
+    document.addEventListener('dragover', event => {
+        if (dragId && event.target.closest?.('tr[data-episode-id]')) event.preventDefault();
+    });
+    document.addEventListener('drop', event => {
+        const row = event.target.closest?.('tr[data-episode-id]');
+        if (!dragId || !row) return;
+        event.preventDefault();
+        const rect = row.getBoundingClientRect();
+        moveBefore(dragId, row.dataset.episodeId, event.clientY > rect.top + rect.height / 2);
+    });
+    document.addEventListener('dragend', () => {
+        rows().forEach(row => row.classList.remove('opacity-50'));
+        dragId = null;
+    });
+    document.addEventListener('DOMContentLoaded', () => { if (tbody()) refreshOrderState(); });
 
     document.addEventListener('click', event => {
         const button = event.target.closest('[data-openswim-action]');

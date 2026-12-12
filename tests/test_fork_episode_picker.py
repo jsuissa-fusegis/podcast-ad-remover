@@ -167,6 +167,8 @@ def test_page_renders_oldest_first_from_resume_point_in_list_view(picker_client)
     assert positions == sorted(positions)
     assert 'id="card-1"' not in html and 'id="card-2"' not in html
     assert 'class="date-absolute"' in html and 'class="fork-desc-preview"' in html
+    # Hovering the (possibly truncated) preview shows the full description.
+    assert 'class="fork-desc-preview" title="About Ep 3"' in html
 
 
 def test_shipped_javascript_picker_behaviour(picker_client):
