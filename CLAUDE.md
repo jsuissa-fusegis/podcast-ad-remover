@@ -88,15 +88,16 @@ Many runtime settings live in the **database**, edited through the UI, rather th
 npm ci                                   # once
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # once (.venv is gitignored)
 . .venv/bin/activate
-TZ=UTC DATA_DIR=/tmp/par-verify-data SESSION_SECRET_KEY=local-verify-secret npm run verify
+DATA_DIR=/tmp/par-verify-data SESSION_SECRET_KEY=local-verify-secret npm run verify
 ```
 
 - `npm run verify` runs compileall, pytest, the Tailwind build, the frontend audit and pip-audit.
 - The env vars mirror CI. Without `DATA_DIR`, importing `app.core.config` tries to create `/data`
-  and fails. Without `TZ=UTC`,
-  `test_podcast_operations.py::test_retry_pause_restart_and_cancelled_failure` fails on this machine
-  (America/Chicago): it mixes naive local `datetime.now()` with UTC. That is an upstream test quirk,
-  not a regression.
+  and fails. The suite passes in this machine's local timezone (America/Chicago). Scheduling
+  timestamps are naive UTC (`app.core.time_utils.now_utc()`), so never use `datetime.now()` for
+  values compared with `CURRENT_TIMESTAMP`.
+- `pip-audit` runs against the venv. After changing pins in `constraints.txt`, re-run
+  `pip install -r requirements-dev.txt` first, and read the full audit table, not just its tail.
 - CI (`.github/workflows/verify.yml`) uses Python **3.11**, Node 24 and FFmpeg. This WSL box has
   Python 3.12 and no FFmpeg, so the FFmpeg audio tests are skipped (`sudo apt install ffmpeg` enables
   them). If a failure looks specific to 3.12, say so instead of hiding it.
@@ -107,6 +108,11 @@ TZ=UTC DATA_DIR=/tmp/par-verify-data SESSION_SECRET_KEY=local-verify-secret npm 
 - Pushing to the fork's `dev` triggers the `verify` workflow if Actions is enabled on the fork.
 
 ## Deploying to the Windows laptop
+
+Full guide: `Documentation/WINDOWS_LAPTOP.md` (setup, LAN exposure and login, CPU tuning, backups
+via `scripts/windows/backup-par.ps1`, and the OpenSwim playback-order test). This WSL box can run
+Windows PowerShell 5.1 (`powershell.exe`) and the Windows Docker CLI, so `.ps1` scripts can be
+parse-checked and exercised from here.
 
 On first setup (PowerShell, with Docker Desktop running):
 
@@ -125,14 +131,17 @@ docker compose up -d --build   # rebuild for Dockerfile/requirements changes
 docker compose restart         # enough for Python/template-only changes
 ```
 
+- The fork's `docker-compose.yml` publishes port 8000 on `${PAR_BIND_ADDRESS:-127.0.0.1}`, so the
+  UI is localhost-only unless `.env` sets `PAR_BIND_ADDRESS=0.0.0.0`. Dashboard login is off by
+  default.
 - `docker-compose.yml` bind-mounts the checkout (`.:/app`) and `./data:/data`. Code from `git pull`
   is live after a restart, and data persists in `.\data` beside the checkout. Uvicorn runs without
   `--reload`, so a restart is required.
 - Do not use `docker-compose.prod.yml` for the fork: it pulls Joe's published image, not this code.
 - Keep `SESSION_SECRET_KEY` the same across updates. Back up `.\data` before upgrades that migrate
   the schema (`Documentation/RECOVERY.md`).
-- Watch out for Windows line endings: `.sh` or other LF-sensitive files must stay LF inside the
-  container. Add a `.gitattributes` rule if `core.autocrlf` causes trouble.
+- `.gitattributes` forces LF for text files (CRLF only for `*.ps1`), so `core.autocrlf` on Windows
+  can't put CRLF line endings into the container.
 
 ## Working style
 

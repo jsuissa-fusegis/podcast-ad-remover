@@ -34,33 +34,34 @@ and the export can be rebuilt from published audio at any time.
 
 ## P0: Foundations (do first)
 
-- [ ] **Fix the failing Python security audit.** `pip-audit` flags Pillow 12.3.0 (fixed in 13.0.0,
-  a major version) and setuptools 83.0.0 (fixed in 84.1.0). Bump them in `constraints.txt` and
-  `requirements-build.txt`, run the artwork/badge tests, then `npm run verify:docker`. Until this is
-  done, `npm run verify` and the fork's CI fail.
-- [ ] **Make the timezone-dependent test pass anywhere.**
-  `test_podcast_operations.py::test_retry_pause_restart_and_cancelled_failure` uses naive local
-  `datetime.now()` against UTC scheduling, so it fails outside UTC. Small test-only fix. Then the
-  `TZ=UTC` workaround can come out of `CLAUDE.md`.
-- [?] **Find out how the OpenSwim Pro orders playback. This determines how P2 and P3 work.** Many
-  headphone MP3 players play files in the order they were *written to the FAT32 drive*, not in
-  filename order. If so, `001_`/`002_` prefixes alone are not enough: Explorer's drag-and-drop copies
-  in an unpredictable order, so the files must be copied one at a time in sequence. Test this: copy
-  `003_c.mp3`, `001_a.mp3`, `002_b.mp3` in that order and see which plays first. Also note whether
-  the headphones keep their place across power cycles and how they handle subfolders.
-- [ ] **Harden the laptop deployment.**
-  - Bind the web UI to `127.0.0.1:8000` unless other devices need it. The current compose file
-    exposes it to the whole LAN.
-  - Turn on dashboard login (Settings) and use a strong `SESSION_SECRET_KEY`.
-  - Add a `.gitattributes` rule (`* text=auto eol=lf`, `*.mp3 binary`) so Windows checkouts don't
-    break files inside the container.
-- [ ] **Back up `.\data` on the laptop.** Document or script a scheduled copy (Task Scheduler +
-  `robocopy`, or the app's online backup in `Documentation/RECOVERY.md`) before the schema changes in
-  P2 and P3.
-- [ ] **Tune processing for the laptop CPU.** Choose a Whisper model and worker count for the
-  laptop's CPU and RAM. Check the Docker Desktop WSL2 memory limit, since `small` and `medium` models
-  need several GB. Check whether the laptop has an NVIDIA GPU for the optional CUDA path. Record what
-  works in `CLAUDE.md`.
+- [x] **Fix the failing Python security audit.** *(2026-12-11)* Pinned Pillow 13.0.0,
+  setuptools 84.2.1, brotli 1.2.1, certifi 2026.10.18, msgpack 1.2.3 and oauthlib 4.0.1. Moved
+  filelock to 4.3.0: the CVE has no 3.x fix, so the `requirements.txt` cap was raised from `<4` to
+  `<5` after checking API compatibility, same- and cross-process exclusivity, and the lock tests.
+  Also moved the yanked `av` 18.1.0 (double free) to 18.1.1. `pip-audit` is clean, and
+  `npm run verify:docker` passes on Python 3.11 in the image.
+- [x] **Make the timezone-dependent test pass anywhere.** *(2026-12-11)* The test now schedules
+  retries with `now_utc()` like the processor does. Production code was already correct. The full
+  suite passes in America/Chicago without `TZ=UTC`.
+- [?] **Find out how the OpenSwim Pro orders playback. This determines how P2 and P3 work.**
+  *Tooling is ready; waiting on your test.* Run
+  `docker compose exec app python scripts/make_order_test_files.py` on the laptop and follow
+  [Documentation/WINDOWS_LAPTOP.md §6](Documentation/WINDOWS_LAPTOP.md#6-openswim-pro-playback-order-test).
+  Many headphone MP3 players play in FAT32 *write* order, not filename order. If the OpenSwim does,
+  files must be copied one at a time in sequence. Also record resume-after-power-off behavior and how
+  it handles subfolders. **Result:** _not yet tested_.
+- [x] **Harden the laptop deployment.** *(2026-12-11)* The compose port binds to
+  `${PAR_BIND_ADDRESS:-127.0.0.1}`, so it is localhost-only by default. `.gitattributes` keeps LF
+  for text files. Login and LAN steps are in `Documentation/WINDOWS_LAPTOP.md` §3. Still to do on
+  the laptop: turn on dashboard login if you ever set `PAR_BIND_ADDRESS=0.0.0.0`.
+- [~] **Back up `.\data` on the laptop.** *(script 2026-12-11)* `scripts/windows/backup-par.ps1`
+  takes an online DB snapshot, copies the data folder additively, can optionally copy `.env`, and
+  prunes only its own snapshots. Still to do on the laptop: choose a destination disk and register
+  the nightly task (the command is in the script header).
+- [~] **Tune processing for the laptop CPU.** Guidance is in `Documentation/WINDOWS_LAPTOP.md` §4
+  (`.wslconfig` memory and CPUs, Whisper model, jobs and threads, unloading the model, CUDA). Still
+  to do: share the laptop's CPU, RAM and GPU, benchmark one ~60-minute episode and record the result
+  here.
 
 ## P1: Episode picker (iTunes-style list)
 
@@ -151,8 +152,8 @@ and the export can be rebuilt from published audio at any time.
 ## P6: Security, reliability and performance
 
 **Security**
-- [ ] P0 dependency fixes (Pillow, setuptools). Run `npm audit` and `pip-audit` again after every
-  upstream merge.
+- [x] P0 dependency fixes *(2026-12-11)*. Run `npm audit` and `pip-audit` again after every upstream
+  merge.
 - [ ] Review the exposure defaults for a single-user laptop: login on, LAN exposure off,
   `ALLOW_PRIVATE_FEEDS` set deliberately, and protected feed/audio URLs if the port is reachable.
 - [ ] Keep provider keys only in `.env` (never in commits). Consider a spending cap on the provider
@@ -161,7 +162,7 @@ and the export can be rebuilt from published audio at any time.
   owner/admin checks to all new routes, and keep CSRF/same-origin checks on reorder/apply POSTs.
 
 **Reliability**
-- [ ] P0 timezone test fix.
+- [x] P0 timezone test fix *(2026-12-11)*.
 - [ ] Tests for the new P1–P4 features, following the repo style: isolated DB, synthetic audio via
   FFmpeg, and jsdom for drag/reorder JS.
 - [ ] Make export and renumbering idempotent and crash-safe (two-phase rename; reconcile the
@@ -188,4 +189,5 @@ and the export can be rebuilt from published audio at any time.
 | --- | --- |
 | 2026-12-11 | Fork roadmap lives in root `ROADMAP.md`; upstream `Documentation/ROADMAP.md` is left untouched. |
 | 2026-12-11 | Splitting, naming and ordering apply to an export copy; published feed audio is unchanged. |
+| 2026-12-11 | Raised upstream's `filelock<4` cap to `<5` to take the 4.3.0 security fix (no 3.x fix exists). Revisit if upstream merges change the cap. |
 | 2026-12-11 | Recommended build order is P0 → P1 → P2 → P3 → P4. The split (P4) depends on the export pipeline (P2) existing. |

@@ -6,6 +6,11 @@
 
 - Add `CLAUDE.md` with fork-specific agent guidance: no Docker Hub publishing, `dev` as the deploy branch, Windows Docker Desktop update steps and local verification environment.
 - Add root `ROADMAP.md` for fork priorities: episode picker, OpenSwim export folder and ordering, long-episode splitting, and security/reliability work.
+- Security: update Pillow 13.0.0, setuptools 84.2.1, brotli 1.2.1, certifi 2026.10.18, msgpack 1.2.3, oauthlib 4.0.1 and filelock 4.3.0 (the `requirements.txt` cap moves from `<4` to `<5`), clearing every `pip-audit` finding. Replace the yanked `av` 18.1.0 with 18.1.1.
+- The source `docker-compose.yml` now publishes port 8000 on `127.0.0.1` by default. Set `PAR_BIND_ADDRESS=0.0.0.0` in `.env` for LAN access.
+- Add `.gitattributes` so Windows checkouts keep LF line endings inside the bind-mounted container.
+- Add `scripts/windows/backup-par.ps1` (online DB snapshot plus additive data copy) and `scripts/make_order_test_files.py` (OpenSwim playback-order test tones), documented in `Documentation/WINDOWS_LAPTOP.md`.
+- Tests: a retry-scheduling test now uses UTC like the processor, so the suite passes in non-UTC timezones.
 - Update the dev-only `undici` dependency (via jsdom) from 8.10.2 to 8.14.1 to clear new npm advisories.
 
 ## 2.1.1 - 2026-10-17
