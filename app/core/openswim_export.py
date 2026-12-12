@@ -561,6 +561,35 @@ def _record_failure(conn, row, error: str) -> None:
     )
 
 
+_STALE_TEMPORARY = re.compile(r"^\.(?:.+\.partial|episode-\d+\.work\.mp3)$")
+INCOMING_UPLOAD_MAX_AGE_SECONDS = 6 * 3600
+
+
+def _remove_stale_temporaries(folder: Path) -> int:
+    """Delete leftovers from an export or upload that was killed mid-way (crash, restart, power loss).
+
+    Called while holding the export lock, so no export is writing: every ``.*.partial`` or work file
+    in the export folder is stale. Incoming uploads are written outside the lock, so only old ones go.
+    Only these app-owned temporary name patterns are ever touched.
+    """
+    import time
+    removed = 0
+    for path in folder.iterdir():
+        if path.is_file() and _STALE_TEMPORARY.match(path.name):
+            path.unlink(missing_ok=True)
+            removed += 1
+    incoming = Path(settings.DATA_DIR) / "uploads-incoming"
+    if incoming.is_dir():
+        cutoff = time.time() - INCOMING_UPLOAD_MAX_AGE_SECONDS
+        for path in incoming.iterdir():
+            if path.is_file() and re.fullmatch(r"[0-9a-f]{32}\.[a-z0-9]{2,5}", path.name) and path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+                removed += 1
+    if removed:
+        logger.info("OpenSwim export: removed %s stale temporary file(s)", removed)
+    return removed
+
+
 def sync() -> dict:
     """Export every episode that needs it. Safe to call repeatedly and from several processes."""
     if not enabled():
@@ -576,6 +605,7 @@ def sync() -> dict:
             if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='fork_exports'").fetchone():
                 return {"exported": 0, "failed": 0, "skipped": "not migrated"}
             _finish_reorder(conn, folder)
+            _remove_stale_temporaries(folder)
             for row in _candidates(conn):
                 try:
                     _export_one(conn, folder, row)

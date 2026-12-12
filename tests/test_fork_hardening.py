@@ -50,3 +50,117 @@ def test_unsanitized_descriptions_are_still_escaped_when_rendered():
     assert "<script" not in html and "<img" not in html and "onerror" not in html
     assert 'href="/rel"' not in html
     assert "Notes" in html
+
+
+# --- P6: every fork route is protected ---------------------------------------------------------------
+
+from starlette.requests import Request  # noqa: E402
+from starlette.responses import Response  # noqa: E402
+
+from app.infra.database import get_db_connection, init_db  # noqa: E402
+from app.web.auth import auth_middleware, require_admin, require_auth  # noqa: E402
+
+
+def _fork_routes():
+    from app.web.episode_picker import router as picker
+    from app.web.openswim import router as openswim
+    for router in (picker, openswim):
+        for route in router.routes:
+            yield route
+
+
+def _guards(route):
+    stack, found = list(route.dependant.dependencies), set()
+    while stack:
+        dep = stack.pop()
+        found.add(dep.call)
+        stack.extend(dep.dependencies)
+    return found
+
+
+def test_every_fork_route_requires_login_and_the_page_requires_admin():
+    routes = list(_fork_routes())
+    assert len(routes) >= 10
+    for route in routes:
+        guards = _guards(route)
+        assert guards & {require_admin, require_auth}, f"{route.path} has no auth dependency"
+        if route.path.startswith("/api/openswim") and route.path != "/api/openswim/episodes/{episode_id}":
+            assert require_admin in guards, f"{route.path} should be admin-only"
+    page = next(r for r in routes if r.path == "/openswim")
+    assert require_admin in _guards(page)
+
+
+def _request(path, method, origin=None, session=None):
+    headers = [(b"origin", origin.encode())] if origin else []
+    return Request({"type": "http", "method": method, "path": path, "raw_path": path.encode(), "query_string": b"",
+                    "headers": headers, "client": ("203.0.113.10", 1), "scheme": "http",
+                    "server": ("testserver", 80), "session": session or {}})
+
+
+def _mutating_fork_paths():
+    for route in _fork_routes():
+        for method in route.methods - {"GET", "HEAD"}:
+            yield method, route.path.replace("{subscription_id}", "1").replace("{episode_id}", "1")
+
+
+@pytest.mark.asyncio
+async def test_fork_writes_reject_cross_origin_even_with_login_off(isolated_data_dir):
+    init_db()
+    passed = []
+
+    async def call_next(request):
+        passed.append(request.url.path)
+        return Response("ok")
+
+    for method, path in _mutating_fork_paths():
+        response = await auth_middleware(_request(path, method, origin="https://evil.example"), call_next)
+        assert response.status_code == 403, f"{method} {path} accepted a cross-origin write"
+    assert passed == []
+    response = await auth_middleware(_request("/api/openswim/clear", "POST", origin="http://testserver"), call_next)
+    assert passed == ["/api/openswim/clear"]  # same-origin requests still work
+
+
+@pytest.mark.asyncio
+async def test_fork_writes_need_a_session_when_login_is_on(isolated_data_dir):
+    init_db()
+    with get_db_connection() as conn:
+        conn.execute("UPDATE app_settings SET auth_enabled=1 WHERE id=1")
+        conn.commit()
+    passed = []
+
+    async def call_next(request):
+        passed.append(request.url.path)
+        return Response("ok")
+
+    for method, path in _mutating_fork_paths():
+        response = await auth_middleware(_request(path, method, origin="http://testserver"), call_next)
+        assert response.status_code in (302, 303, 307, 401), f"{method} {path} -> {response.status_code}"
+    assert passed == []
+
+
+# --- P6: crash leftovers are cleaned up ---------------------------------------------------------------
+
+def test_sync_removes_stale_temporaries_but_nothing_else(isolated_data_dir, monkeypatch):
+    import os
+    import time
+    from pathlib import Path
+    from app.core import openswim_export as ox
+    export = isolated_data_dir / "swim"
+    monkeypatch.setattr(settings, "EXPORT_DIR", str(export))
+    monkeypatch.setattr(settings, "EXPORT_ENABLED", True)
+    init_db()
+    export.mkdir()
+    for name in [".001_Show_-_Ep.mp3.partial", ".episode-12.work.mp3"]:
+        (export / name).write_bytes(b"x")
+    for name in ["001_Show_-_Ep.mp3", "notes.partial", ".hidden-user-file"]:
+        (export / name).write_bytes(b"keep")
+    incoming = Path(settings.DATA_DIR) / "uploads-incoming"
+    incoming.mkdir()
+    old, fresh = incoming / ("a" * 32 + ".mp3"), incoming / ("b" * 32 + ".mp3")
+    old.write_bytes(b"x")
+    fresh.write_bytes(b"x")
+    stale = time.time() - 7 * 3600
+    os.utime(old, (stale, stale))
+    ox.sync()
+    assert sorted(os.listdir(export)) == [".hidden-user-file", "001_Show_-_Ep.mp3", "notes.partial"]
+    assert not old.exists() and fresh.exists()
