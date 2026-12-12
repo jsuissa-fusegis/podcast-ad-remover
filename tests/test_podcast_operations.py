@@ -192,11 +192,13 @@ def test_archive_preserves_window_exclusions_and_normal_priority(show):
 
 
 def test_retry_pause_restart_and_cancelled_failure(show):
-    from datetime import datetime, timedelta
+    from datetime import timedelta
+    from app.core.time_utils import now_utc
     sid,_=show
     batch=ops.confirm(sid,ops.preview(sid,'archive')['preview_id'])['batch_id']
     job=JobRepository().claim_due(1)[0]
-    EpisodeRepository().update_retry(job['id'],1,datetime.now()+timedelta(hours=1),'Unavailable')
+    # Match the processor, which schedules retries in UTC (not host-local time).
+    EpisodeRepository().update_retry(job['id'],1,now_utc()+timedelta(hours=1),'Unavailable')
     assert JobRepository().claim_due(1)[0]['guid']=='2'
     ops.control(sid,batch,'pause')
     with get_db_connection() as conn:
@@ -207,7 +209,7 @@ def test_retry_pause_restart_and_cancelled_failure(show):
     ops.control(sid,batch,'resume')
     job=JobRepository().claim_due(1)[0]
     ops.control(sid,batch,'cancel')
-    EpisodeRepository().update_retry(job['id'],2,datetime.now(),'Unavailable')
+    EpisodeRepository().update_retry(job['id'],2,now_utc(),'Unavailable')
     JobRepository().repair_missing_active_jobs()
     assert JobRepository().claim_due(5)==[]
     with get_db_connection() as conn:
