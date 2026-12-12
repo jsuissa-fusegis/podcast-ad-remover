@@ -53,6 +53,14 @@ To use it from your phone or another PC:
 3. Run `docker compose up -d`. Allow port 8000 through Windows Firewall on **Private** networks
    only.
 
+**Private feeds:** keep `ALLOW_PRIVATE_FEEDS=false` in `.env` (the fork's default) unless you
+subscribe to a feed hosted on your own network. It stops a feed or its redirects from making the app
+contact devices on your home network. If your `.env` predates this, change `true` to `false` and run
+`docker compose up -d`.
+
+**API spending:** every processed episode makes paid calls to your analysis provider. Set a monthly
+budget or spending cap in that provider's account.
+
 Never forward port 8000 on your router. For remote access, see the reverse-proxy notes in
 [Deployment.md](Deployment.md) and [SECURITY.md](../SECURITY.md).
 

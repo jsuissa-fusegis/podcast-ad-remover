@@ -206,35 +206,47 @@ the OpenSwim page (`POST /api/openswim/settings`).
 
 ## P6: Security, reliability and performance
 
+*Worked through 2026-12-12 on `fork/p6-hardening`.*
+
 **Security**
 - [x] P0 dependency fixes *(2026-12-11)*. Run `npm audit` and `pip-audit` again after every upstream
-  merge.
-- [ ] Review the exposure defaults for a single-user laptop: login on, LAN exposure off,
-  `ALLOW_PRIVATE_FEEDS` set deliberately, and protected feed/audio URLs if the port is reachable.
-- [ ] Keep provider keys only in `.env` (never in commits). Consider a spending cap on the provider
-  account, since every processed episode costs an LLM call.
-- [ ] New export, order and split code must enforce path containment inside `EXPORT_DIR`, apply
-  owner/admin checks to all new routes, and keep CSRF/same-origin checks on reorder/apply POSTs.
+  merge. *(Clean as of 2026-12-12.)*
+- [x] **Exposure defaults for a single-user laptop.** The UI is bound to localhost (P0), login steps
+  are documented, and `env.example` now sets **`ALLOW_PRIVATE_FEEDS=false`**, so feed and audio URLs
+  (and their redirects) can't reach home-network addresses. **Existing `.env` files need editing.**
+  Feed/audio protection only matters if the port is exposed (guide §3).
+- [x] **Provider keys only in `.env`.** A scan of every fork commit found no keys, tokens, `.env`,
+  databases or personal audio. A spending cap on the provider account is the user's to set (guide
+  §3).
+- [x] **Fork routes are guarded.** `tests/test_fork_hardening.py` walks every fork route: all need
+  login, the OpenSwim page and APIs need admin, and every fork write is rejected cross-origin (even
+  with login off) and unauthenticated (with login on). Path containment is tested for the export
+  folder, recorded filenames, reorder temporaries and upload storage.
 
 **Reliability**
 - [x] P0 timezone test fix *(2026-12-11)*.
-- [ ] Tests for the new P1–P4 features, following the repo style: isolated DB, synthetic audio via
-  FFmpeg, and jsdom for drag/reorder JS.
-- [ ] Make export and renumbering idempotent and crash-safe (two-phase rename; reconcile the
-  `exports` table against the folder on startup).
-- [ ] Keep a regular `git merge upstream/dev` cadence (for example monthly) so the fork doesn't
-  drift. Keep fork code in new modules (`app/core/export.py`, `app/web/export.py`, …) to reduce
-  conflicts.
-- [ ] Check the Python 3.12 `sqlite3` default datetime adapter deprecation warnings. The container
-  is 3.11, so this is not urgent, but upstream will meet it eventually.
+- [x] Tests for the fork features: episode picker, export, ordering, splitting, audio, uploads, and
+  hardening (isolated DBs, FFmpeg-generated audio that also runs in the Docker image, jsdom for the
+  page JavaScript).
+- [x] **Idempotent, crash-safe export.** Two-phase renames finish on the next sync. Sync now also
+  removes leftovers from a killed export (`.*.partial`, `.episode-N.work.mp3`) and incoming uploads
+  older than 6 h. Missing files show as "Missing", and **Re-export all** rebuilds them.
+- [x] **Upstream sync cadence.** Checked 2026-12-12: upstream `dev` and `main` are still at the fork
+  point `c90a97c`, so there's nothing to merge. Re-check monthly (`CLAUDE.md` has the procedure).
+- [x] **Python 3.12 sqlite datetime warnings.** Fork code passes text timestamps (the uploads fix).
+  The remaining warnings come from upstream code, and the container runs 3.11, so they're left
+  for upstream.
 
 **Performance**
-- [ ] Choose the laptop Whisper model, workers and CPU threads (P0). Measure one hour of audio on the
-  laptop and record the result.
-- [ ] Limit concurrency for batch hand-picks: processing 20 episodes at once should queue cleanly,
-  not saturate the laptop.
-- [ ] Split and export work must run in the processor process (off the web request path) and use
-  stream copy where possible to avoid a second full re-encode.
+- [ ] **Laptop benchmark.** Recommended settings are in the guide (§4); still to do: measure one
+  hour of audio on the laptop and record it here.
+- [x] **Batch hand-picks queue cleanly.** Verified in code: with the processor enabled the web
+  process never processes (`process_queue` returns early), and the worker caps running jobs at
+  **Concurrent downloads** (`count_running`/`claim_due(max_running=...)`). Twenty picked episodes
+  just queue.
+- [x] **Export work stays off the request path.** It runs as one background task in the processor
+  at `nice 10`, splitting uses stream copy, and re-encoding happens only when loudness/format
+  settings ask for it. Large feeds parse 5–6× faster (Tim Ferriss fix).
 
 ---
 
