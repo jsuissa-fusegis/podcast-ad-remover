@@ -468,6 +468,11 @@ FORMAL_MIGRATIONS.append(("20261010_0027_pause_statistics", [
 ]))
 
 
+# Fork-only migrations live in their own module to keep upstream merges clean.
+from app.infra.fork_migrations import FORK_MIGRATIONS  # noqa: E402
+
+FORMAL_MIGRATIONS.extend(FORK_MIGRATIONS)
+
 def _backup_database_if_needed(migration_ids: list[str]):
     """Create a timestamped DB backup before applying formal migrations."""
     if not migration_ids or not os.path.exists(settings.DB_PATH):

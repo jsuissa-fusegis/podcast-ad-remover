@@ -1,0 +1,6 @@
+{#- Fork (roadmap P1): the episode list's resume point. Rendered on the page and by the JSON API. -#}
+{%- if resume -%}
+Resume point: {{ resume.title }} ({{ resume.pub_date|local_time('date') }}), {{ 'marked by you' if resume.source == 'manual' else 'last processed' }}
+{%- else -%}
+No resume point yet. Process an episode, or choose "Start list here" from an episode's menu.
+{%- endif -%}

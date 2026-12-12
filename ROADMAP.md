@@ -68,31 +68,30 @@ and the export can be rebuilt from published audio at any time.
 
 ## P1: Episode picker (iTunes-style list)
 
-- [ ] **Full-history episode list per podcast, oldest to newest.** A table/list view showing title,
-  runtime, release date and an expandable description, plus status (not downloaded / queued /
-  processing / ready / failed).
-  - Much of the data already exists. Discovery stores *every* feed entry in `episodes`; entries
-    outside the latest-episode window are kept as `unprocessed`. `title`, `pub_date`, `duration` and
-    `description` are already columns, and `POST /api/episodes/{id}/process` already processes a
-    single episode (with `is_manual_download`). So this is mostly a new view and query, not a new
-    pipeline.
-  - Sort by `pub_date` ascending by default, with a toggle for newest first.
-- [ ] **Keep hand-picked episodes.** Episodes processed by hand are "manual downloads", and
-  `cleanup_old_episodes` deletes them after `manual_retention_days` (default **14**). Hand-pick mode
-  should default to keeping them (for example a fork default of 0 = keep forever, or setting
-  `keep_whole_show`). The "hide older than the last processed" marker must survive that cleanup:
-  store it durably per podcast instead of deriving it from `status='completed'`.
-- [ ] **Hand-pick mode.** Set the latest-episode window to `0` (globally or per podcast) so nothing
-  downloads automatically. Then use per-row **Download & clean** buttons and multi-select **Process
-  selected**. Use bounded batch sizes so a large selection doesn't overload the queue.
-- [ ] **Hide episodes older than the last one processed.** Per podcast, hide every episode whose
-  `pub_date` is earlier than the newest episode that has been downloaded and cleaned, with a "Show
-  all" toggle to reveal them. Derive this from existing status and `pub_date` if possible so no
-  schema change is needed. Decide whether a failed or ignored episode counts as "processed" (probably
-  not).
-- [?] **Feeds with truncated history.** Some RSS feeds only publish the most recent N episodes, so
-  older episodes cannot be listed. Show a note when this happens. (A paid back-catalog source such as
-  Podcast Index is out of scope for now.)
+*Shipped 2026-12-12 on `fork/p1-episode-picker`.* Usage is in `Documentation/WINDOWS_LAPTOP.md` §7.
+
+- [x] **Full-history episode list per podcast, oldest to newest.** The podcast page now defaults to
+  list view, ordered oldest first (undated episodes last), with an **Order** control (Oldest/Newest
+  first). Rows show the release date as an absolute date, the runtime, the title with a status badge,
+  and a two-line description preview; clicking expands the full description. The order and hide
+  choices are remembered per browser. The `/api/subscriptions/{id}/episodes` API gains
+  `order=oldest|newest` (default `newest`, as upstream) and `hide_older`.
+- [x] **Hand-pick mode.** Setting **Latest episodes = 0** stops automatic downloads (configuration
+  only). The batch bar gains **Download & clean**, which queues the selected not-yet-downloaded
+  episodes **oldest first** and skips ones already downloaded, queued or processing. The processor
+  claims jobs in queue order, so they complete chronologically.
+- [x] **Hide episodes older than the last one processed.** The resume point is the newest-released
+  episode in `processing_history`. Retention never deletes that table, so the marker survives the
+  14-day manual-download cleanup. An optional manual **Start list here** marker (stored in the new
+  `fork_episode_picker` table, migration `20261212_fork_0001_episode_picker`) overrides it when
+  later. **Hide episodes before my resume point** (on by default) toggles hiding.
+- [x] **Keep hand-picked episodes.** Resolved by configuration, not code: raise **Days to keep
+  manual downloads** (see guide §7). The resume point no longer depends on the files existing. P2's
+  export copies will be independent of retention.
+- [ ] **Feeds with truncated history.** *Deferred.* The guide notes that some feeds only publish
+  recent episodes. A UI hint or a back-catalog source can come later if it turns out to matter.
+- [ ] **Show date and runtime on phone-width list rows.** *Deferred, small.* Upstream's narrow list
+  layout shows only the title, and this fork adds the description preview.
 
 ## P2: Export folder and file naming
 
@@ -202,5 +201,6 @@ and the export can be rebuilt from published audio at any time.
 | 2026-12-11 | Fork roadmap lives in root `ROADMAP.md`; upstream `Documentation/ROADMAP.md` is left untouched. |
 | 2026-12-11 | Splitting, naming and ordering apply to an export copy; published feed audio is unchanged. |
 | 2026-12-11 | Raised upstream's `filelock<4` cap to `<5` to take the 4.3.0 security fix (no 3.x fix exists). Revisit if upstream merges change the cap. |
+| 2026-12-12 | P1 resume point comes from `processing_history` (durable, never cleaned) plus an optional manual marker in a fork-only table; fork migrations live in `app/infra/fork_migrations.py`. |
 | 2026-12-12 | The OpenSwim Pro plays in copy order, so P3 includes a required in-order copy-to-device script. Filename numbers alone are not enough. |
 | 2026-12-11 | Recommended build order is P0 → P1 → P2 → P3 → P4. The split (P4) depends on the export pipeline (P2) existing. |
