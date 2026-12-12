@@ -26,7 +26,8 @@ def _summary(items):
 
 def _folder_status():
     try:
-        return {"ok": True, "path": str(openswim_export.check_export_dir(create=False)), "error": None}
+        # Creating the dedicated folder is harmless; a missing folder on a fresh install is not an error.
+        return {"ok": True, "path": str(openswim_export.check_export_dir(create=True)), "error": None}
     except openswim_export.ExportUnavailable as exc:
         return {"ok": False, "path": str(openswim_export.export_dir()), "error": str(exc)}
 
@@ -40,7 +41,8 @@ async def openswim_page(request: Request, user=Depends(require_admin)):
         "items": items, "summary": _summary(items), "folder": _folder_status(),
         "host_dir": settings.EXPORT_HOST_DIR or "./data/openswim_ready",
         "enabled": openswim_export.enabled(), "format_duration": format_duration,
-        "max_part_minutes": settings.EXPORT_MAX_PART_MINUTES,
+        "export_config": await asyncio.to_thread(openswim_export.export_settings),
+        "loudness_modes": openswim_export.LOUDNESS_MODES, "audio_formats": openswim_export.AUDIO_FORMATS,
     })
 
 
@@ -50,6 +52,16 @@ async def openswim_sync(user=Depends(require_admin)):
     if result.get("skipped"):
         raise HTTPException(409, f"Export skipped: {result['skipped']}")
     return {"status": "ok", **result}
+
+
+@router.post("/api/openswim/settings")
+async def openswim_settings(values: dict = Body(...), user=Depends(require_admin)):
+    """Save export settings (part length, loudness, audio format). Applies to new exports."""
+    try:
+        saved = await asyncio.to_thread(openswim_export.save_export_settings, values)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"status": "ok", "settings": saved}
 
 
 @router.post("/api/openswim/reexport")

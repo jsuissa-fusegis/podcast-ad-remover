@@ -147,6 +147,141 @@ def export_names(position: int, show: str, title: str, ext: str, count: int) -> 
     return [export_filename(position, show, title, part=i, ext=ext, part_width=width) for i in range(1, count + 1)]
 
 
+# --- export settings (roadmap P5) ----------------------------------------------------------------------
+
+AUDIO_FORMATS = {
+    # key: (label, LAME arguments, channel layout set inside the filter chain, before the limiter)
+    "speech": ("Mono 96 kbps (speech)", ["-ar", "44100", "-b:a", "96k"], "mono"),
+    "compact": ("Mono 64 kbps (smaller)", ["-ar", "44100", "-b:a", "64k"], "mono"),
+    "stereo": ("Stereo 128 kbps", ["-ar", "44100", "-b:a", "128k"], "stereo"),
+    "original": ("Original", None, None),
+}
+LOUDNESS_MODES = {
+    "running": ("Running: -14 LUFS, compressed", -14.0),
+    "standard": ("Standard: -16 LUFS", -16.0),
+    "off": ("Off", None),
+}
+MAX_PART_LIMITS = (5, 600)  # minutes, or 0 = never split
+# Gentle speech compression, applied after the gain so it acts on normal-level audio: evens out quiet
+# and loud voices for noisy surroundings.
+COMPRESSOR = "acompressor=threshold=-20dB:ratio=3:attack=5:release=200:knee=4"
+# About -2 dBFS with no automatic re-levelling. MP3 encoding can overshoot a -1 dBFS limit (measured
+# +0.45 dBFS), so leave more headroom.
+LIMITER = "alimiter=limit=0.79:level=0"
+MAX_GAIN_DB = 20.0
+_INTEGRATED = re.compile(r"I:\s*(-?[\d.]+)\s*LUFS")
+
+
+def setting_defaults() -> dict:
+    return {"max_part_minutes": int(settings.EXPORT_MAX_PART_MINUTES or 0), "loudness": "running",
+            "audio_format": "speech"}
+
+
+def export_settings(conn=None) -> dict:
+    """Effective export settings: values saved on the OpenSwim page, else defaults (.env for part length)."""
+    if conn is None:
+        with get_db_connection() as own:
+            return export_settings(own)
+    values = setting_defaults()
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='fork_settings'").fetchone():
+        for row in conn.execute("SELECT key, value FROM fork_settings WHERE key LIKE 'export.%'"):
+            key = row["key"][len("export."):]
+            if key == "max_part_minutes":
+                try:
+                    values[key] = int(row["value"])
+                except ValueError:
+                    pass
+            elif key == "loudness" and row["value"] in LOUDNESS_MODES:
+                values[key] = row["value"]
+            elif key == "audio_format" and row["value"] in AUDIO_FORMATS:
+                values[key] = row["value"]
+    return values
+
+
+def save_export_settings(values: dict) -> dict:
+    """Validate and store export settings; raises ValueError with a readable message."""
+    current = export_settings()
+    if "max_part_minutes" in values:
+        try:
+            minutes = int(values["max_part_minutes"])
+        except (TypeError, ValueError):
+            raise ValueError("Part length must be a whole number of minutes") from None
+        low, high = MAX_PART_LIMITS
+        if minutes != 0 and not low <= minutes <= high:
+            raise ValueError(f"Part length must be 0 (never split) or between {low} and {high} minutes")
+        current["max_part_minutes"] = minutes
+    if "loudness" in values:
+        if values["loudness"] not in LOUDNESS_MODES:
+            raise ValueError("Unknown loudness option")
+        current["loudness"] = values["loudness"]
+    if "audio_format" in values:
+        if values["audio_format"] not in AUDIO_FORMATS:
+            raise ValueError("Unknown audio format")
+        current["audio_format"] = values["audio_format"]
+    with get_db_connection() as conn:
+        for key, value in current.items():
+            conn.execute(
+                "INSERT INTO fork_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP",
+                (f"export.{key}", str(value)))
+        conn.commit()
+    return current
+
+
+def needs_processing(config: dict) -> bool:
+    return config["loudness"] != "off" or config["audio_format"] != "original"
+
+
+def _run_ffmpeg(command: list[str]):
+    """Run FFmpeg at lower CPU priority so exporting never slows transcription much."""
+    import subprocess
+    kwargs = {"preexec_fn": lambda: os.nice(10)} if os.name == "posix" else {}
+    return subprocess.run(command, capture_output=True, text=True, timeout=settings.FFMPEG_TIMEOUT_SECONDS, **kwargs)
+
+
+def measure_loudness(source: Path, pre_filters: list[str]) -> float:
+    """Integrated loudness (LUFS) of ``source`` after ``pre_filters``: one fast decode pass."""
+    chain = ",".join([*pre_filters, "ebur128=framelog=quiet"])
+    result = _run_ffmpeg(["ffmpeg", "-hide_banner", "-nostats", "-i", str(source), "-map", "0:a:0",
+                          "-af", chain, "-f", "null", "-"])
+    found = _INTEGRATED.findall(result.stderr)
+    if result.returncode != 0 or not found:
+        raise RuntimeError(f"Loudness measurement failed: {result.stderr[-300:]}")
+    return float(found[-1])
+
+
+def process_audio(source: Path, destination: Path, config: dict) -> dict:
+    """Re-encode ``source`` to MP3 at ``destination`` with the configured loudness and format.
+
+    Loudness is measured instead of using FFmpeg's ``loudnorm`` (about 4x slower here). The chain is:
+    channel layout, then the gain to the target, then (running) compression plus a small measured
+    correction, then a limiter. Downmixing and limiting come last so peaks can't exceed the ceiling.
+    """
+    label, codec, layout = AUDIO_FORMATS[config["audio_format"]]
+    filters: list[str] = [f"aformat=channel_layouts={layout}"] if layout else []
+    info: dict = {}
+    target = LOUDNESS_MODES[config["loudness"]][1]
+    if target is not None:
+        measured = measure_loudness(source, filters)
+        gain = 0.0 if measured <= -69 else max(-MAX_GAIN_DB, min(MAX_GAIN_DB, target - measured))  # -70 = silence
+        filters.append(f"volume={gain:.2f}dB")
+        info = {"measured_lufs": measured, "gain_db": round(gain, 2)}
+        if config["loudness"] == "running":
+            after = measure_loudness(source, [*filters, COMPRESSOR])
+            correction = 0.0 if after <= -69 else max(-10.0, min(10.0, target - after))
+            filters += [COMPRESSOR, f"volume={correction:.2f}dB"]
+            info["correction_db"] = round(correction, 2)
+        filters.append(LIMITER)
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-map", "0:a:0", "-vn"]
+    if filters:
+        command += ["-af", ",".join(filters)]
+    command += ["-c:a", "libmp3lame", *(codec or ["-q:a", "2"]), "-map_metadata", "-1", "-f", "mp3", str(destination)]
+    result = _run_ffmpeg(command)
+    if result.returncode != 0:
+        raise RuntimeError(f"Audio processing failed: {result.stderr[-300:]}")
+    return info
+
+
 # --- splitting long episodes (roadmap P4) --------------------------------------------------------------
 #
 # Split points come from silence detection on the *finished* (ad-free) file. Complete Timeline gaps are
@@ -229,7 +364,7 @@ def detect_silences(path: Path, start: float = 0.0, length: float | None = None)
     if length is not None:
         command += ["-t", f"{length:.3f}"]
     command += ["-map", "0:a:0", "-af", f"silencedetect=noise={SILENCE_NOISE}:d={SILENCE_MIN_SECONDS}", "-f", "null", "-"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=settings.FFMPEG_TIMEOUT_SECONDS)
+    result = _run_ffmpeg(command)
     if result.returncode != 0:
         raise RuntimeError(f"Silence detection failed: {result.stderr[-300:]}")
     return [(a + start, b + start) for a, b in parse_silences(result.stderr)]
@@ -245,14 +380,16 @@ def split_audio(source: Path, points: list[float], destinations: list[Path]) -> 
         if end is not None:
             command += ["-t", f"{end - start:.3f}"]
         command += ["-map", "0:a:0", "-c", "copy", "-map_metadata", "-1", "-f", "mp3", str(destination)]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=settings.FFMPEG_TIMEOUT_SECONDS)
+        result = _run_ffmpeg(command)
         if result.returncode != 0:
             raise RuntimeError(f"Splitting failed: {result.stderr[-300:]}")
 
 
-def split_points_for(source: Path) -> list[float]:
+def split_points_for(source: Path, max_part_minutes: int | None = None) -> list[float]:
     """Where to cut ``source`` for export, or [] when it is short enough (or splitting is off)."""
-    max_part = (settings.EXPORT_MAX_PART_MINUTES or 0) * 60
+    if max_part_minutes is None:
+        max_part_minutes = export_settings()["max_part_minutes"]
+    max_part = (max_part_minutes or 0) * 60
     if max_part <= 0 or source.suffix.lower() != ".mp3":
         return []
     try:
@@ -346,17 +483,33 @@ def _export_one(conn, folder: Path, row) -> None:
     if shutil.disk_usage(folder).free < size + FREE_SPACE_MARGIN_BYTES:
         raise OSError("Not enough free space in the export folder")
 
-    points = split_points_for(source)
+    config = export_settings(conn)
+    # Cut points come from the original audio (pauses are clearest before loudness processing);
+    # re-encoding keeps the timeline, so the same points apply to the processed file.
+    points = split_points_for(source, config["max_part_minutes"])
+    process = needs_processing(config)
+    if process:
+        ext = ".mp3"
     count = len(points) + 1
     names = export_names(position, row["show_title"] or "", row["title"] or "", ext, count)
     targets = [_owned_path(folder, name) for name in names]
     temporaries = [folder / f".{name}.partial" for name in names]
+    work = folder / f".episode-{ep_id}.work.mp3"
+    if process:
+        temporaries.append(work)  # cleaned up with the partials
     try:
+        audio = source
+        if process:
+            process_audio(source, work, config)
+            audio = work
         if count == 1:
-            shutil.copyfile(source, temporaries[0])
+            if process:
+                os.replace(work, temporaries[0])
+            else:
+                shutil.copyfile(source, temporaries[0])
         else:
-            split_audio(source, points, temporaries)
-        for part, temporary in enumerate(temporaries, start=1):
+            split_audio(audio, points, temporaries[:count])
+        for part, temporary in enumerate(temporaries[:count], start=1):
             if ext == ".mp3":
                 year = (row["pub_date"] or "")[:4] if row["pub_date"] else None
                 title = row["title"] or names[0]
@@ -366,7 +519,7 @@ def _export_one(conn, folder: Path, row) -> None:
             with open(temporary, "rb") as handle:
                 os.fsync(handle.fileno())
         # Every part is ready: only now replace anything in the folder.
-        for temporary, target in zip(temporaries, targets):
+        for temporary, target in zip(temporaries[:count], targets):
             os.replace(temporary, target)
     finally:
         for temporary in temporaries:
@@ -434,6 +587,26 @@ def sync() -> dict:
                     logger.warning("OpenSwim export failed for episode %s: %s", row["id"], exc)
                 conn.commit()
     return {"exported": exported, "failed": failed}
+
+
+def start_background_sync(owner) -> bool:
+    """Start ``sync()`` in a worker thread unless the previous run on ``owner`` is still going.
+
+    Called from the processor loop; returns True when a new run was started.
+    """
+    import asyncio
+    task = getattr(owner, "_openswim_sync_task", None)
+    if task is not None and not task.done():
+        return False
+
+    async def run():
+        try:
+            await asyncio.to_thread(sync)
+        except Exception as exc:  # noqa: BLE001 - never let exporting break processing
+            logger.warning("OpenSwim export sync failed: %s", exc)
+
+    owner._openswim_sync_task = asyncio.get_running_loop().create_task(run())
+    return True
 
 
 # --- reordering ----------------------------------------------------------------------------------

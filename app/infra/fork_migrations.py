@@ -7,6 +7,7 @@ All fork migrations must be additive: older (upstream) code simply ignores them.
 
 EPISODE_PICKER_MIGRATION = "20261212_fork_0001_episode_picker"
 OPENSWIM_EXPORT_MIGRATION = "20261212_fork_0002_openswim_export"
+FORK_SETTINGS_MIGRATION = "20261212_fork_0003_settings"
 
 FORK_MIGRATIONS = [
     (
@@ -47,6 +48,20 @@ FORK_MIGRATIONS = [
             )
             """,
             "CREATE INDEX IF NOT EXISTS idx_fork_exports_status_position ON fork_exports(status, position)",
+        ],
+    ),
+    (
+        # Roadmap P5: fork-only settings edited in the UI (export part length, loudness, audio format).
+        # Rollback: unused by upstream code; `DROP TABLE fork_settings` reverts to the .env defaults.
+        FORK_SETTINGS_MIGRATION,
+        [
+            """
+            CREATE TABLE IF NOT EXISTS fork_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """,
         ],
     ),
 ]

@@ -30,8 +30,39 @@
       {% if summary.pending %} · {{ summary.pending }} waiting{% endif %}
       {% if summary.missing %} · <span class="text-caution">{{ summary.missing }} missing from the folder</span>{% endif %}
     </p>
-    <p class="text-text-muted">{% if max_part_minutes %}Episodes longer than {{ max_part_minutes }} minutes are split into equal parts at natural pauses
-      (EXPORT_MAX_PART_MINUTES in .env; choose <strong>Re-export all</strong> after changing it).{% else %}Long episodes are not split (EXPORT_MAX_PART_MINUTES=0).{% endif %}</p>
+  </section>
+
+  <section class="card p-5 space-y-4 text-sm" id="export-settings">
+    <h2 class="font-display text-lg font-bold text-text-primary">Export settings</h2>
+    <form id="export-settings-form" class="grid gap-4 md:grid-cols-3" novalidate>
+      <label class="flex flex-col gap-1">
+        <span class="font-semibold text-text-primary">Maximum part length</span>
+        <span class="flex items-center gap-2">
+          <input type="number" name="max_part_minutes" min="0" max="600" step="1" value="{{ export_config.max_part_minutes }}"
+            class="w-24 bg-surface-base border border-ink/[0.1] rounded-lg px-3 py-2 text-text-primary" aria-describedby="part-help">
+          <span class="text-text-muted">minutes</span>
+        </span>
+        <span id="part-help" class="text-xs text-text-muted">Longer episodes are split into equal parts at natural pauses. 0 = never split.</span>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="font-semibold text-text-primary">Loudness</span>
+        <select name="loudness" class="select text-sm">
+          {% for key, option in loudness_modes.items() %}<option value="{{ key }}" {% if export_config.loudness == key %}selected{% endif %}>{{ option[0] }}</option>{% endfor %}
+        </select>
+        <span class="text-xs text-text-muted"><strong>Running</strong> (recommended) evens out volume between shows and keeps quiet voices audible outdoors. <strong>Standard</strong> evens out volume but keeps dynamics. <strong>Off</strong> leaves each show as it is.</span>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="font-semibold text-text-primary">Audio format</span>
+        <select name="audio_format" class="select text-sm">
+          {% for key, option in audio_formats.items() %}<option value="{{ key }}" {% if export_config.audio_format == key %}selected{% endif %}>{{ option[0] }}</option>{% endfor %}
+        </select>
+        <span class="text-xs text-text-muted"><strong>Mono 96 kbps</strong> (recommended) is clear for speech and audiobooks at about 43 MB per hour. <strong>Original</strong> keeps the app's file when loudness is off.</span>
+      </label>
+      <div class="md:col-span-3 flex flex-wrap items-center gap-3">
+        <button type="submit" class="btn-primary btn-sm">Save settings</button>
+        <span class="text-xs text-text-muted">New exports use these settings. To apply them to files already in the folder, choose <strong>Re-export all</strong>.</span>
+      </div>
+    </form>
   </section>
 
   <section class="card p-5 space-y-2 text-sm" id="copy-to-headphones">
