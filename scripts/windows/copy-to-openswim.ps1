@@ -90,7 +90,11 @@ if ($TargetPath) {
     Write-Host "Headphones: $Drive '$($disk.VolumeName)' ($($disk.FileSystem)), $([math]::Round($disk.FreeSpace / 1MB)) MB free"
     $target = if ($TargetFolder) { Join-Path "$Drive\" $TargetFolder } else { "$Drive\" }
 }
-if (-not $DryRun) { New-Item -ItemType Directory -Force -Path $target | Out-Null }
+# Only create a missing folder: PowerShell 5.1's New-Item rejects a drive root ("E:\") as
+# "not of a legal form" even with -Force.
+if (-not $DryRun -and -not (Test-Path -LiteralPath $target -PathType Container)) {
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+}
 $targetFull = [System.IO.Path]::GetFullPath($target)
 if ($targetFull.TrimEnd('\').StartsWith($Source.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
     $Source.TrimEnd('\').StartsWith($targetFull.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
