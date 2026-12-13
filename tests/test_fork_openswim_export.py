@@ -285,7 +285,7 @@ def test_clear_with_delete_source_removes_the_apps_audio_but_keeps_history(clien
     source = Path(settings.PODCASTS_DIR) / "cafe/episode-2/attempt-a/processed.mp3"
     assert source.exists()
     result = client.post("/api/openswim/clear", json={"episode_ids": [2], "delete_source": True}).json()
-    assert result == {"status": "ok", "cleared": 1, "deleted": 1}
+    assert result == {"status": "ok", "cleared": 1, "deleted": 1, "renumbered": 0}
     assert not source.exists()
     with get_db_connection() as conn:
         assert conn.execute("SELECT status FROM episodes WHERE id=2").fetchone()[0] == "ignored"
@@ -575,3 +575,33 @@ def test_processed_long_episode_is_split_mono_and_tagged(library, monkeypatch):
         assert MP3(f).info.channels == 1 and MP3(f).info.bitrate == 64000
     assert str(ID3(files[1])["TIT2"]) == "Ep 2 — Vikings (Part 2 of 2)"
     assert not [n for n in os.listdir(library) if n.startswith(".")]  # no work/partial files left
+
+
+# --- Bulk removal renumbers the rest -------------------------------------------------------------------
+
+def test_reorder_without_a_list_compacts_gaps(library):
+    ox.sync()
+    ox.clear([2])  # leaves episode 1 at number 002
+    assert rows()[1]["position"] == 2
+    assert ox.reorder(None)["renamed"] == 1
+    assert rows()[1]["position"] == 1
+    assert os.listdir(library) == ["001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]
+
+
+def test_clear_api_renumbers_when_asked(client, library):
+    client.post("/api/openswim/sync")
+    result = client.post("/api/openswim/clear", json={"episode_ids": [2], "renumber": True}).json()
+    assert result == {"status": "ok", "cleared": 1, "deleted": 0, "renumbered": 1}
+    assert os.listdir(library) == ["001_Cafe_Talk_History_Now_-_Ep_1_Rome.mp3"]
+    # Without renumber the gap stays (upstream-compatible default).
+    ox.queue_episode(2); ox.sync()
+    client.post("/api/openswim/clear", json={"episode_ids": [1]})
+    assert rows()[2]["position"] == 2
+
+
+def test_page_has_selection_controls(client, library):
+    client.post("/api/openswim/sync")
+    page = client.get("/openswim").text
+    assert 'id="select-all-exports"' in page and page.count('class="export-select') == 2
+    assert 'id="selection-bar"' in page and 'data-selection-action="remove"' in page
+    assert page.count("data-remove-above=") == 2

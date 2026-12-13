@@ -259,6 +259,18 @@ headphone-friendly names:
   each show in turn, each show in release order).
 - Choose **Save order**. The files are renumbered `001_…`, `002_…` and their ID3 track numbers updated.
   Only files whose number changes are renamed. **Undo** reverts unsaved changes.
+- **Several at once:** tick rows (or the header box for all). A bar appears with **Move to top**, **Move
+  up**, **Move down**, **Move to bottom**, **Remove selected…** and **Clear selection**. Selected
+  episodes move together and keep their order. Dragging a ticked row drags every ticked row.
+- **Remove above:** each row (except the first) has **Remove above**, which removes every episode above
+  it. It's handy after listening: click it on the first unheard episode.
+- Every removal (Remove, Remove selected, Remove above) deletes the copies **and** the episodes in the
+  app, keeps your resume points, and renumbers the rest from `001`. Save or undo an order change
+  before removing.
+
+**Keeping a few, adding more (example):** you loaded 20 and heard 18. Click **Remove above** on
+episode 19, so 19 and 20 become 001 and 002. Download & clean 10 new episodes (they arrive at the end),
+then run the copy script. The headphones get the 2 unheard episodes first, then the 10 new ones.
 
 **Copy to the headphones:** plug them in by USB, then in PowerShell from the checkout folder run:
 

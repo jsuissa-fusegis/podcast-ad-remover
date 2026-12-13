@@ -676,13 +676,14 @@ def _finish_reorder(conn, folder: Path) -> int:
     return renamed
 
 
-def reorder(episode_ids: list[int]) -> dict:
+def reorder(episode_ids: list[int] | None = None) -> dict:
     """Renumber the export list to the given episode order (1..N) and rename the files to match.
 
     ``episode_ids`` must list exactly the episodes currently shown on the OpenSwim page; otherwise
-    ValueError (the page is stale). Pending and failed rows only change number.
+    ValueError (the page is stale). With ``None``, the current order is kept and simply compacted to
+    001, 002, ... (used after removals). Pending and failed rows only change number.
     """
-    ids = [int(i) for i in episode_ids]
+    ids = None if episode_ids is None else [int(i) for i in episode_ids]
     folder = check_export_dir(create=False)
     with _lock():
         with get_db_connection() as conn:
@@ -698,6 +699,8 @@ def reorder(episode_ids: list[int]) -> dict:
                     """
                 )
             }
+            if ids is None:
+                ids = [r["episode_id"] for r in sorted(rows.values(), key=lambda r: (r["position"] or 0, r["id"]))]
             if len(set(ids)) != len(ids) or set(ids) != set(rows):
                 raise ValueError("The export list changed. Reload the page and try again.")
             plan = []
