@@ -169,5 +169,5 @@ def test_upload_endpoint_rejections_and_deletion_removes_the_upload(client):
         stored = Path(conn.execute("SELECT local_filename FROM episodes WHERE id=?", (episode_id,)).fetchone()[0])
     assert stored.is_file()
     cleared = client.post("/api/openswim/clear", json={"episode_ids": [episode_id], "delete_source": True}).json()
-    assert cleared == {"status": "ok", "cleared": 1, "deleted": 1}
+    assert cleared == {"status": "ok", "cleared": 1, "deleted": 1, "renumbered": 0}
     assert not stored.exists() and os.listdir(settings.EXPORT_DIR) == []

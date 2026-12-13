@@ -28,7 +28,7 @@ async function main() {
   const removeButton = w.document.querySelector('[data-openswim-action="remove"]');
   const id = Number(removeButton.dataset.episodeId);
   assert.equal(await w.openswimAction('remove', String(id)), true);
-  assert.deepEqual(calls.at(-1).body, {episode_ids: [id], delete_source: true});
+  assert.deepEqual(calls.at(-1).body, {episode_ids: [id], delete_source: true, renumber: true});
 
   // Declining the confirmation sends nothing; clear-all asks with danger styling and sends null.
   confirmAnswer = false;
@@ -140,6 +140,88 @@ async function main() {
   w.fetch = async () => Response.json({detail: 'Part length must be 0 (never split) or between 5 and 600 minutes'}, {status: 422});
   assert.equal(await w.openswimSaveSettings(form), false);
   assert.match(messages.at(-1).message, /Part length must be/);
+
+  // --- Selection: group moves, dragging a selection, bulk and "above" removal.
+  // Saved order now: 13, 11, 10, 1, 2, 12. Cloned rows share row 1's checkbox value; fix that.
+  for (const row of body.querySelectorAll('tr[data-episode-id]')) row.querySelector('.export-select').value = row.dataset.episodeId;
+  assert.deepEqual(ids(), [13, 11, 10, 1, 2, 12]);
+  const selBar = w.document.getElementById('selection-bar');
+  const selShown = () => !selBar.hidden && !selBar.classList.contains('hidden');
+  const all = w.document.getElementById('select-all-exports');
+  assert.equal(selShown(), false);
+  assert.equal(w.openswimSetSelection([10, 2]), 2);
+  assert.equal(selShown(), true);
+  assert.equal(w.document.getElementById('selection-count').textContent, '2 selected');
+  assert.equal(all.indeterminate, true);
+  assert.deepEqual([...w.openswimSelectedIds()], [10, 2]);
+  assert(body.querySelector('tr[data-episode-id="10"]').classList.contains('is-selected'));
+
+  assert.equal(w.openswimMoveSelected('up'), true);
+  assert.deepEqual(ids(), [13, 10, 11, 2, 1, 12]);
+  assert.equal(barShown(), true);
+  assert.equal(w.openswimMoveSelected('down'), true);
+  assert.deepEqual(ids(), [13, 11, 10, 1, 2, 12]);   // back where it started
+  assert.equal(barShown(), false);
+  w.document.querySelector('[data-selection-action="top"]').click();
+  assert.deepEqual(ids(), [10, 2, 13, 11, 1, 12]);
+  assert.equal(w.openswimMoveSelected('up'), false);  // already at the top
+  w.document.querySelector('[data-selection-action="bottom"]').click();
+  assert.deepEqual(ids(), [13, 11, 1, 12, 10, 2]);
+  assert.equal(w.openswimMoveSelected('down'), false);
+  w.openswimUndoOrder();
+
+  // Dragging a ticked row moves every ticked row; dropping on a ticked row does nothing.
+  assert.equal(w.openswimMoveBefore(2, 11, false), true);
+  assert.deepEqual(ids(), [13, 10, 2, 11, 1, 12]);
+  assert.equal(w.openswimMoveBefore(2, 10, true), false);
+  // An unticked row still drags alone.
+  assert.equal(w.openswimMoveBefore(12, 13, false), true);
+  assert.deepEqual(ids(), [12, 13, 10, 2, 11, 1]);
+  // "Remove above" is hidden only on the current first row.
+  assert.equal(body.querySelector('tr[data-episode-id="12"] [data-remove-above]').hidden, true);
+  assert.equal(body.querySelector('tr[data-episode-id="13"] [data-remove-above]').hidden, false);
+
+  // Removal is refused while the order has unsaved changes.
+  calls.length = 0;
+  assert.equal(await w.openswimRemoveSelected(), false);
+  assert.equal(calls.length, 0);
+  assert.match(messages.at(-1).message, /Save or undo your order change first/);
+  w.openswimUndoOrder();
+
+  w.fetch = async (url, options) => {
+    calls.push({url, body: JSON.parse(options.body)});
+    return Response.json({status: 'ok', cleared: 2, deleted: 2, renumbered: 4});
+  };
+  confirmAnswer = true;
+  assert.equal(await w.openswimRemoveSelected(), true);
+  assert.deepEqual(calls.at(-1), {url: '/api/openswim/clear', body: {episode_ids: [10, 2], delete_source: true, renumber: true}});
+  assert.equal(confirms.at(-1).options.danger, true);
+  assert.match(confirms.at(-1).text, /Remove 2 selected episode/);
+  // Remove above: everything before episode 1 in the saved order 13, 11, 10, 1, 2, 12.
+  assert.equal(await w.openswimRemoveAbove(1), true);
+  assert.deepEqual(calls.at(-1).body, {episode_ids: [13, 11, 10], delete_source: true, renumber: true});
+  assert.match(confirms.at(-1).text, /Remove the 3 episode\(s\) above/);
+  assert.equal(await w.openswimRemoveAbove(13), false);  // nothing above the first row
+  // The row button is wired too.
+  calls.length = 0;
+  body.querySelector('tr[data-episode-id="11"] [data-remove-above]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls.at(-1).body.episode_ids, [13]);
+  // Declining sends nothing.
+  confirmAnswer = false;
+  calls.length = 0;
+  assert.equal(await w.openswimRemoveAbove(2), false);
+  assert.equal(calls.length, 0);
+  confirmAnswer = true;
+
+  // Select all / clear.
+  all.checked = true;
+  all.dispatchEvent(new w.Event('change', {bubbles: true}));
+  assert.equal(w.openswimSelectedIds().length, 6);
+  w.document.querySelector('[data-selection-action="clear"]').click();
+  assert.equal(w.openswimSelectedIds().length, 0);
+  assert.equal(selShown(), false);
 
   // --- Uploads: FormData carries every file, the chosen kind and the name.
   const uploadForm = w.document.getElementById('upload-form');

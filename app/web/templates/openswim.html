@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {#- Fork (roadmap P2): episodes copied into the flat OpenSwim export folder. -#}
 {% block content %}
-<div class="max-w-5xl mx-auto space-y-6" id="openswim-page">
+<div class="max-w-6xl mx-auto space-y-6" id="openswim-page">
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div>
       <h1 class="font-display text-3xl font-extrabold text-text-primary">OpenSwim</h1>
@@ -109,7 +109,7 @@
     <button type="button" class="btn-secondary btn-sm" data-order-sort="release">By release date</button>
     <button type="button" class="btn-secondary btn-sm" data-order-sort="show">By show, then date</button>
     <button type="button" class="btn-secondary btn-sm" data-order-sort="interleave">Interleave shows</button>
-    <span class="text-text-muted">or drag rows. The buttons move one place, or to the top or bottom.</span>
+    <span class="text-text-muted">or drag rows. Tick several rows to move or remove them together.</span>
   </div>
   <div id="order-bar" class="hidden card p-3 flex flex-wrap items-center justify-between gap-3 border border-primary-500/40" hidden role="status" aria-live="polite">
     <span class="text-sm font-semibold text-text-primary">Order changed. Save to renumber the files.</span>
@@ -118,22 +118,34 @@
       <button type="button" class="btn-primary btn-sm" data-order-action="save">Save order</button>
     </span>
   </div>
+  <div id="selection-bar" class="hidden card p-3 flex flex-wrap items-center gap-2 border border-primary-500/40" hidden role="status" aria-live="polite">
+    <span class="text-sm font-semibold text-text-primary mr-2" id="selection-count">0 selected</span>
+    <button type="button" class="btn-secondary btn-sm" data-selection-action="top">Move to top</button>
+    <button type="button" class="btn-secondary btn-sm" data-selection-action="up">Move up</button>
+    <button type="button" class="btn-secondary btn-sm" data-selection-action="down">Move down</button>
+    <button type="button" class="btn-secondary btn-sm" data-selection-action="bottom">Move to bottom</button>
+    <button type="button" class="btn-danger btn-sm" data-selection-action="remove">Remove selected…</button>
+    <button type="button" class="btn-ghost btn-sm" data-selection-action="clear">Clear selection</button>
+  </div>
   <div class="card overflow-x-auto">
     <table class="table-dark w-full" id="openswim-table">
-      <thead><tr><th class="w-10"><span class="sr-only">Drag</span></th><th class="w-16">#</th><th>Episode</th><th class="w-24">Length</th><th class="w-24">Size</th><th class="w-28">Status</th><th class="w-40"><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th class="w-10 px-3"><input type="checkbox" id="select-all-exports" aria-label="Select all episodes"
+            class="h-4 w-4 rounded border-ink/20 bg-surface-elevated text-primary-500 focus:ring-primary-500 cursor-pointer"></th><th class="w-10"><span class="sr-only">Drag</span></th><th class="w-16">#</th><th>Episode</th><th class="w-24">Length</th><th class="w-24">Size</th><th class="w-28">Status</th><th class="w-40"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody id="openswim-rows">
         {% for item in items %}
         <tr data-episode-id="{{ item.episode_id }}" data-show="{{ item.show_title }}" data-date="{{ item.pub_date|utc_isoformat }}" draggable="true" class="openswim-row">
-          <td class="px-3 py-3 text-text-muted cursor-grab select-none" aria-hidden="true" title="Drag to reorder">⠿</td>
-          <td class="px-6 py-3 font-mono text-text-muted" data-position-cell>{{ '%03d'|format(item.position or 0) }}</td>
-          <td class="px-6 py-3">
+          <td class="px-3 py-3"><input type="checkbox" class="export-select h-4 w-4 rounded border-ink/20 bg-surface-elevated text-primary-500 focus:ring-primary-500 cursor-pointer"
+              value="{{ item.episode_id }}" aria-label="Select {{ item.title }}"></td>
+          <td class="px-3 py-3 text-text-muted cursor-grab select-none" aria-hidden="true" title="Drag to reorder (drags all selected rows)">⠿</td>
+          <td class="px-3 py-3 font-mono text-text-muted" data-position-cell>{{ '%03d'|format(item.position or 0) }}</td>
+          <td class="px-3 py-3 min-w-[16rem]">
             <div class="font-semibold text-text-primary">{{ item.title }}</div>
             <div class="text-xs text-text-muted">{{ item.show_title }}{% if item.pub_date %} · {{ item.pub_date|local_time('date') }}{% endif %}{% if item.files|length > 1 %} · <span class="text-link font-semibold">{{ item.files|length }} parts</span>{% endif %}</div>
             {% for name in item.files %}<div class="text-xs font-mono text-text-muted break-all">{{ name }}</div>{% endfor %}
             {% if item.status == 'failed' and item.error %}<div class="text-xs text-danger">{{ item.error }}</div>{% endif %}
           </td>
-          <td class="px-6 py-3 text-text-muted">{{ format_duration(item.duration) if item.duration else '–' }}</td>
-          <td class="px-6 py-3 text-text-muted">{{ '%.1f MB'|format((item.bytes or 0) / 1048576) if item.bytes else '–' }}</td>
+          <td class="px-3 py-3 text-text-muted whitespace-nowrap">{{ format_duration(item.duration) if item.duration else '–' }}</td>
+          <td class="px-3 py-3 text-text-muted whitespace-nowrap">{{ '%.1f MB'|format((item.bytes or 0) / 1048576) if item.bytes else '–' }}</td>
           <td class="px-6 py-3">
             {% if item.status == 'exported' and item.present %}<span class="badge-success">Ready</span>
             {% elif item.status == 'exported' %}<span class="badge-warning" title="The file is no longer in the folder">Missing</span>
@@ -141,12 +153,19 @@
             {% else %}<span class="badge-error">Failed</span>{% endif %}
           </td>
           <td class="px-3 py-3 text-right whitespace-nowrap">
+            <div class="flex justify-end">
             <button type="button" class="btn-ghost btn-sm" data-order-edge="top" aria-label="Move {{ item.title }} to the top" title="Move to top"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg></button>
             <button type="button" class="btn-ghost btn-sm" data-order-move="-1" aria-label="Move {{ item.title }} up" title="Move up">↑</button>
             <button type="button" class="btn-ghost btn-sm" data-order-move="1" aria-label="Move {{ item.title }} down" title="Move down">↓</button>
             <button type="button" class="btn-ghost btn-sm" data-order-edge="bottom" aria-label="Move {{ item.title }} to the bottom" title="Move to bottom"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14M12 4v11M7 11l5 5 5-5"/></svg></button>
+            </div>
+            <div class="flex justify-end">
             <button type="button" class="btn-ghost btn-sm" data-openswim-action="remove" data-episode-id="{{ item.episode_id }}"
               aria-label="Remove {{ item.title }} from the folder and the app">Remove</button>
+            <button type="button" class="btn-ghost btn-sm" data-remove-above="{{ item.episode_id }}" {% if loop.first %}hidden{% endif %}
+              title="Remove every episode above this one (for example the ones you've listened to)"
+              aria-label="Remove every episode above {{ item.title }}">Remove above</button>
+            </div>
           </td>
         </tr>
         {% endfor %}

@@ -1,5 +1,6 @@
 """Fork (roadmap P2): OpenSwim export page and actions."""
 import asyncio
+import logging
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
@@ -10,6 +11,7 @@ from app.web.auth import require_admin, require_auth
 from app.web.permissions import require_episode_management
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _summary(items):
@@ -81,7 +83,8 @@ async def openswim_retry(user=Depends(require_admin)):
 
 @router.post("/api/openswim/clear")
 async def openswim_clear(episode_ids: list[int] | None = Body(default=None, embed=True),
-                         delete_source: bool = Body(default=False, embed=True), user=Depends(require_admin)):
+                         delete_source: bool = Body(default=False, embed=True),
+                         renumber: bool = Body(default=False, embed=True), user=Depends(require_admin)):
     """Remove exported copies; with ``delete_source`` also delete the app's ad-free audio.
 
     Source deletion uses the processor's normal episode deletion (the same as "Ignore episode and
@@ -99,7 +102,14 @@ async def openswim_clear(episode_ids: list[int] | None = Body(default=None, embe
         for episode_id in cleared:
             if await processor.delete_episode(episode_id):
                 deleted += 1
-    return {"status": "ok", "cleared": len(cleared), "deleted": deleted}
+    renumbered = 0
+    if renumber and cleared:
+        # Close the gaps the removals left: the remaining files become 001, 002, ... in the same order.
+        try:
+            renumbered = (await asyncio.to_thread(openswim_export.reorder, None))["renamed"]
+        except (ValueError, openswim_export.ExportUnavailable) as exc:
+            logger.warning("OpenSwim renumber after removal skipped: %s", exc)
+    return {"status": "ok", "cleared": len(cleared), "deleted": deleted, "renumbered": renumbered}
 
 
 @router.post("/api/openswim/order")

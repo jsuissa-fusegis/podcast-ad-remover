@@ -268,3 +268,5 @@ dialog::backdrop { background:#0008; }
 .fork-edition { display:block; margin-top:2px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#6d28d9; }
 .dark .fork-edition { color:#a78bfa; }
 .mobile-appbar .fork-edition { display:inline; margin:0 0 0 8px; }
+.openswim-row.is-selected { background:#7c3aed1f; }
+#openswim-page [hidden] { display:none !important; }  /* hidden wins over button/flex display classes */

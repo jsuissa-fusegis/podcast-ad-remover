@@ -27,7 +27,7 @@
                 appToast(`${data.exported} exported; ${data.failed} still failing.`, {type: data.failed ? 'error' : 'success'});
             } else if (action === 'remove') {
                 if (!await appConfirm('Remove this episode from the OpenSwim folder and delete it from the app? Your resume point is kept, and you can download it again later.', {danger: true})) return false;
-                await openswimRequest('/api/openswim/clear', {episode_ids: [Number(episodeId)], delete_source: true});
+                await openswimRequest('/api/openswim/clear', {episode_ids: [Number(episodeId)], delete_source: true, renumber: true});
                 appToast('Removed from the folder and the app.', {type: 'success'});
             } else if (action === 'clear-all') {
                 if (!await appConfirm('Delete every episode in the OpenSwim folder, both the copies and the episodes in the app? Do this after loading the headphones. Your resume points are kept.', {danger: true})) return false;
@@ -125,6 +125,10 @@
         const dirty = currentIds().join(',') !== savedIds.join(',');
         const bar = document.getElementById('order-bar');
         if (bar) { bar.hidden = !dirty; bar.classList.toggle('hidden', !dirty); }  // class beats .flex display
+        rows().forEach((row, index) => {
+            const above = row.querySelector('[data-remove-above]');
+            if (above) above.hidden = index === 0;  // nothing above the first row
+        });
         return dirty;
     }
 
@@ -163,6 +167,16 @@
         const ids = currentIds();
         dragId = Number(dragId); targetId = Number(targetId);
         if (dragId === targetId || !ids.includes(dragId) || !ids.includes(targetId)) return false;
+        const group = selectedIds();
+        if (group.length > 1 && group.includes(dragId)) {
+            // Dragging a ticked row carries every ticked row, keeping their relative order.
+            if (group.includes(targetId)) return false;
+            const rest = ids.filter(id => !group.includes(id));
+            rest.splice(rest.indexOf(targetId) + (after ? 1 : 0), 0, ...group);
+            if (rest.join(',') === ids.join(',')) return false;
+            placeRows(rest);
+            return true;
+        }
         ids.splice(ids.indexOf(dragId), 1);
         ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, dragId);
         placeRows(ids);
@@ -212,11 +226,111 @@
         return true;
     }
 
+    // --- Selection: move or remove several rows at once --------------------------------------------
+    const checkboxes = () => rows().map(row => row.querySelector('.export-select')).filter(Boolean);
+    function selectedIds() {
+        return rows().filter(row => row.querySelector('.export-select')?.checked).map(row => Number(row.dataset.episodeId));
+    }
+    function refreshSelection() {
+        const count = selectedIds().length;
+        const total = checkboxes().length;
+        const bar = document.getElementById('selection-bar');
+        if (bar) { bar.hidden = !count; bar.classList.toggle('hidden', !count); }
+        const label = document.getElementById('selection-count');
+        if (label) label.textContent = `${count} selected`;
+        const all = document.getElementById('select-all-exports');
+        if (all) { all.checked = total > 0 && count === total; all.indeterminate = count > 0 && count < total; }
+        rows().forEach(row => row.classList.toggle('is-selected', Boolean(row.querySelector('.export-select')?.checked)));
+        return count;
+    }
+    function setSelection(ids) {
+        const wanted = new Set(ids.map(Number));
+        checkboxes().forEach(box => { box.checked = wanted.has(Number(box.value)); });
+        return refreshSelection();
+    }
+
+    // Move every selected row together. up/down move the block one place (rows at an edge stay put);
+    // top/bottom gather them at that end. Relative order is always kept.
+    function moveSelected(direction) {
+        const ids = currentIds();
+        const chosen = new Set(selectedIds());
+        if (!chosen.size) return false;
+        let next = ids.slice();
+        if (direction === 'top') next = [...ids.filter(id => chosen.has(id)), ...ids.filter(id => !chosen.has(id))];
+        else if (direction === 'bottom') next = [...ids.filter(id => !chosen.has(id)), ...ids.filter(id => chosen.has(id))];
+        else if (direction === 'up') {
+            for (let i = 1; i < next.length; i++) {
+                if (chosen.has(next[i]) && !chosen.has(next[i - 1])) [next[i - 1], next[i]] = [next[i], next[i - 1]];
+            }
+        } else if (direction === 'down') {
+            for (let i = next.length - 2; i >= 0; i--) {
+                if (chosen.has(next[i]) && !chosen.has(next[i + 1])) [next[i], next[i + 1]] = [next[i + 1], next[i]];
+            }
+        } else return false;
+        if (next.join(',') === ids.join(',')) return false;
+        placeRows(next);
+        return true;
+    }
+
+    const titleOf = id => document.querySelector(`tr[data-episode-id="${id}"] .font-semibold`)?.textContent?.trim() || 'this episode';
+
+    async function removeEpisodes(ids, question) {
+        if (!ids.length) return false;
+        if (refreshOrderState()) {
+            appToast('Save or undo your order change first, then remove.', {type: 'error'});
+            return false;
+        }
+        if (!await appConfirm(question, {danger: true})) return false;
+        try {
+            const data = await openswimRequest('/api/openswim/clear', {episode_ids: ids, delete_source: true, renumber: true});
+            appToast(`Removed ${data.cleared} episode(s) from the folder and the app. The rest are renumbered from 001.`, {type: 'success'});
+        } catch (error) {
+            appToast(error.message, {type: 'error'});
+            return false;
+        }
+        window.location.reload();
+        return true;
+    }
+    function removeSelected() {
+        const ids = selectedIds();
+        return removeEpisodes(ids, `Remove ${ids.length} selected episode(s) from the OpenSwim folder and delete them from the app? Your resume points are kept.`);
+    }
+    function removeAbove(episodeId) {
+        const ids = currentIds();
+        const index = ids.indexOf(Number(episodeId));
+        if (index <= 0) return Promise.resolve(false);
+        return removeEpisodes(ids.slice(0, index),
+            `Remove the ${index} episode(s) above "${titleOf(episodeId)}" from the OpenSwim folder and delete them from the app? Your resume points are kept.`);
+    }
+
+    document.addEventListener('change', event => {
+        if (event.target.id === 'select-all-exports') {
+            const on = event.target.checked;
+            checkboxes().forEach(box => { box.checked = on; });
+            refreshSelection();
+        } else if (event.target.classList?.contains('export-select')) {
+            refreshSelection();
+        }
+    });
+
+    Object.assign(window, {openswimSelectedIds: selectedIds, openswimSetSelection: setSelection,
+        openswimMoveSelected: moveSelected, openswimRemoveSelected: removeSelected, openswimRemoveAbove: removeAbove});
+
     Object.assign(window, {openswimMoveToEdge: moveToEdge, openswimMoveRow: moveRow, openswimMoveBefore: moveBefore, openswimSortRows: sortRows,
         openswimSortedIds: sortedIds, openswimSaveOrder: saveOrder, openswimUndoOrder: undoOrder,
         openswimRefreshOrder: refreshOrderState});
 
     document.addEventListener('click', event => {
+        const selectionAction = event.target.closest('[data-selection-action]');
+        if (selectionAction) {
+            const what = selectionAction.dataset.selectionAction;
+            if (what === 'remove') removeSelected();
+            else if (what === 'clear') setSelection([]);
+            else moveSelected(what);
+            return;
+        }
+        const above = event.target.closest('[data-remove-above]');
+        if (above) { removeAbove(above.closest('tr')?.dataset.episodeId || above.dataset.removeAbove); return; }
         const edge = event.target.closest('[data-order-edge]');
         if (edge) { moveToEdge(edge.closest('tr').dataset.episodeId, edge.dataset.orderEdge); edge.focus(); return; }
         const move = event.target.closest('[data-order-move]');
@@ -233,7 +347,9 @@
         const row = event.target.closest?.('tr[data-episode-id]');
         if (!row) return;
         dragId = row.dataset.episodeId;
-        row.classList.add('opacity-50');
+        const group = selectedIds();
+        const dragging = group.length > 1 && group.includes(Number(dragId)) ? group : [Number(dragId)];
+        rows().forEach(r => { if (dragging.includes(Number(r.dataset.episodeId))) r.classList.add('opacity-50'); });
         if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', dragId); }
     });
     document.addEventListener('dragover', event => {
