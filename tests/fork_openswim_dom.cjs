@@ -67,6 +67,19 @@ async function main() {
   assert.deepEqual(ids(), [1, 2]);
   w.openswimUndoOrder();
 
+  // Top/bottom buttons: one click to either end; no-op when already there.
+  body.querySelector('tr[data-episode-id="1"] [data-order-edge="top"]').click();
+  assert.deepEqual(ids(), [1, 2]);
+  assert.deepEqual(numbers(), ['001', '002']);
+  assert.equal(barShown(), true);
+  assert.equal(w.openswimMoveToEdge(1, 'top'), false);
+  body.querySelector('tr[data-episode-id="1"] [data-order-edge="bottom"]').click();
+  assert.deepEqual(ids(), [2, 1]);
+  assert.equal(barShown(), false);  // back to the saved order
+  assert.equal(w.openswimMoveToEdge(1, 'bottom'), false);
+  assert.equal(w.openswimMoveToEdge(1, 'sideways'), false);
+  assert.equal(w.openswimMoveToEdge(999, 'top'), false);
+
   // Drag placement: before/after the drop target.
   assert.equal(w.openswimMoveBefore(1, 2, false), true);
   assert.deepEqual(ids(), [1, 2]);

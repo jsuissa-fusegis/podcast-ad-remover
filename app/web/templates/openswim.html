@@ -109,7 +109,7 @@
     <button type="button" class="btn-secondary btn-sm" data-order-sort="release">By release date</button>
     <button type="button" class="btn-secondary btn-sm" data-order-sort="show">By show, then date</button>
     <button type="button" class="btn-secondary btn-sm" data-order-sort="interleave">Interleave shows</button>
-    <span class="text-text-muted">or drag rows (↑/↓ buttons also work).</span>
+    <span class="text-text-muted">or drag rows. The buttons move one place, or to the top or bottom.</span>
   </div>
   <div id="order-bar" class="hidden card p-3 flex flex-wrap items-center justify-between gap-3 border border-primary-500/40" hidden role="status" aria-live="polite">
     <span class="text-sm font-semibold text-text-primary">Order changed. Save to renumber the files.</span>
@@ -141,8 +141,10 @@
             {% else %}<span class="badge-error">Failed</span>{% endif %}
           </td>
           <td class="px-3 py-3 text-right whitespace-nowrap">
-            <button type="button" class="btn-ghost btn-sm" data-order-move="-1" aria-label="Move {{ item.title }} up">↑</button>
-            <button type="button" class="btn-ghost btn-sm" data-order-move="1" aria-label="Move {{ item.title }} down">↓</button>
+            <button type="button" class="btn-ghost btn-sm" data-order-edge="top" aria-label="Move {{ item.title }} to the top" title="Move to top"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg></button>
+            <button type="button" class="btn-ghost btn-sm" data-order-move="-1" aria-label="Move {{ item.title }} up" title="Move up">↑</button>
+            <button type="button" class="btn-ghost btn-sm" data-order-move="1" aria-label="Move {{ item.title }} down" title="Move down">↓</button>
+            <button type="button" class="btn-ghost btn-sm" data-order-edge="bottom" aria-label="Move {{ item.title }} to the bottom" title="Move to bottom"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14M12 4v11M7 11l5 5 5-5"/></svg></button>
             <button type="button" class="btn-ghost btn-sm" data-openswim-action="remove" data-episode-id="{{ item.episode_id }}"
               aria-label="Remove {{ item.title }} from the folder and the app">Remove</button>
           </td>

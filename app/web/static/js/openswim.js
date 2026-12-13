@@ -146,6 +146,19 @@
         return true;
     }
 
+    // Send a row straight to the top or bottom of the list.
+    function moveToEdge(episodeId, edge) {
+        const ids = currentIds();
+        const id = Number(episodeId);
+        const from = ids.indexOf(id);
+        if (from < 0 || !['top', 'bottom'].includes(edge)) return false;
+        if ((edge === 'top' && from === 0) || (edge === 'bottom' && from === ids.length - 1)) return false;
+        ids.splice(from, 1);
+        if (edge === 'top') ids.unshift(id); else ids.push(id);
+        placeRows(ids);
+        return true;
+    }
+
     function moveBefore(dragId, targetId, after = false) {
         const ids = currentIds();
         dragId = Number(dragId); targetId = Number(targetId);
@@ -199,11 +212,13 @@
         return true;
     }
 
-    Object.assign(window, {openswimMoveRow: moveRow, openswimMoveBefore: moveBefore, openswimSortRows: sortRows,
+    Object.assign(window, {openswimMoveToEdge: moveToEdge, openswimMoveRow: moveRow, openswimMoveBefore: moveBefore, openswimSortRows: sortRows,
         openswimSortedIds: sortedIds, openswimSaveOrder: saveOrder, openswimUndoOrder: undoOrder,
         openswimRefreshOrder: refreshOrderState});
 
     document.addEventListener('click', event => {
+        const edge = event.target.closest('[data-order-edge]');
+        if (edge) { moveToEdge(edge.closest('tr').dataset.episodeId, edge.dataset.orderEdge); edge.focus(); return; }
         const move = event.target.closest('[data-order-move]');
         if (move) { moveRow(move.closest('tr').dataset.episodeId, move.dataset.orderMove); move.focus(); return; }
         const sort = event.target.closest('[data-order-sort]');

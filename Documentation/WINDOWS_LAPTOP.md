@@ -253,7 +253,8 @@ headphone-friendly names:
 
 **Set the order** on the **OpenSwim** page:
 
-- Drag rows by the ⠿ handle, or use the ↑/↓ buttons (they work with the keyboard and on touch screens).
+- Drag rows by the ⠿ handle, use ↑/↓ to move one place, or use the top/bottom buttons (⤒/⤓) to
+  send a row straight to either end. The buttons work with the keyboard and on touch screens.
 - Quick sorts: **By release date**, **By show, then date**, or **Interleave shows** (one episode from
   each show in turn, each show in release order).
 - Choose **Save order**. The files are renumbered `001_…`, `002_…` and their ID3 track numbers updated.
