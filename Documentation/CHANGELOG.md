@@ -6,6 +6,7 @@
 
 - Add `CLAUDE.md` with fork-specific agent guidance: no Docker Hub publishing, `dev` as the deploy branch, Windows Docker Desktop update steps and local verification environment.
 - Add root `ROADMAP.md` for fork priorities: episode picker, OpenSwim export folder and ordering, long-episode splitting, and security/reliability work.
+- OpenSwim page: each row gains **Move to top** and **Move to bottom** buttons beside ↑/↓.
 - Branding: every page shows **OpenSwim Edition** under the app name (sidebar, phone app bar, login, browser tab). The README opens with a description of the fork.
 - **Faster transcription option.** New `WHISPER_BEAM_SIZE` setting (default 5 as upstream; the fork's `env.example` sets 1). Greedy decoding measured 2.4× faster on CPU with 92% identical words on real podcast speech.
 - **Hardening (roadmap P6).** `env.example` sets `ALLOW_PRIVATE_FEEDS=false`. Export sync removes leftovers from killed exports and stale incoming uploads. New tests prove every fork route needs login (admin for the OpenSwim APIs) and rejects cross-origin and unauthenticated writes. A scan of all fork commits found no secrets.
