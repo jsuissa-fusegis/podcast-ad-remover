@@ -605,3 +605,17 @@ def test_page_has_selection_controls(client, library):
     assert 'id="select-all-exports"' in page and page.count('class="export-select') == 2
     assert 'id="selection-bar"' in page and 'data-selection-action="remove"' in page
     assert page.count("data-remove-above=") == 2
+
+
+def test_page_shows_backup_and_restore_help(client, library):
+    import re
+    from pathlib import Path
+
+    for html in (client.get("/openswim").text, (client.post("/api/openswim/sync"), client.get("/openswim").text)[1]):
+        assert 'id="backup-help"' in html and "Backup and restore" in html
+        assert "docker compose up -d --build --force-recreate" in html
+        # Every script the help names must exist in the checkout.
+        scripts = set(re.findall(r"scripts\\windows\\([\w-]+\.ps1)", html))
+        assert {"backup-settings.ps1", "backup-par.ps1"} <= scripts
+        root = Path(__file__).resolve().parents[1]
+        assert all((root / "scripts" / "windows" / name).is_file() for name in scripts)

@@ -1,0 +1,42 @@
+{#- Fork: backup and restore instructions for the Windows laptop. Full guide: Documentation/WINDOWS_LAPTOP.md §5. -#}
+<details class="card p-5 text-sm group" id="backup-help">
+  <summary class="cursor-pointer select-none font-display text-lg font-bold text-text-primary">Backup and restore</summary>
+  <div class="mt-4 space-y-5 text-text-secondary">
+    <p>Run these in <strong class="text-text-primary">PowerShell on the laptop</strong>, from the
+      <code>podcast-ad-remover</code> folder, while Docker Desktop and the app are running.</p>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold text-text-primary">Settings backup (small, run often)</h3>
+      <pre class="overflow-x-auto rounded-lg bg-surface-elevated p-3 text-xs text-text-primary"><code>powershell -ExecutionPolicy Bypass -File scripts\windows\backup-settings.ps1</code></pre>
+      <p>Saves one zip to <code>Documents\PAR-Settings-Backups</code> and keeps the newest 30. It holds every
+        setting, the podcast list with each podcast's settings, episode status and history, each podcast's
+        start point and this page's order. It also holds <code>subscriptions.opml</code> (your feeds, for any
+        podcast app) and a readable <code>summary.json</code>. No audio is included.</p>
+      <p>Options: <code>-Destination E:\PAR-Settings</code>, <code>-Keep 10</code>, and <code>-IncludeEnv</code>
+        to add your <code>.env</code> file.</p>
+      <p class="text-caution">The zip contains your AI provider keys and login password hashes, so keep it private.</p>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold text-text-primary">Full backup (includes the processed audio)</h3>
+      <pre class="overflow-x-auto rounded-lg bg-surface-elevated p-3 text-xs text-text-primary"><code>powershell -ExecutionPolicy Bypass -File scripts\windows\backup-par.ps1 -Destination D:\PAR-Backup</code></pre>
+      <p>Takes a database snapshot and copies the <code>data</code> folder (episodes, transcripts, artwork)
+        to another disk. It only adds files at the destination and never deletes any.</p>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold text-text-primary">Restore settings from a zip</h3>
+      <ol class="list-decimal space-y-1 pl-5">
+        <li>Stop the app: <code>docker compose down</code></li>
+        <li>Rename the <code>data\db</code> folder (for example to <code>data\db-old</code>). Don't delete it.</li>
+        <li>Create a new, empty <code>data\db</code> folder and copy <code>podcasts.db</code> from the zip into it.
+          Don't copy any old <code>-wal</code> or <code>-shm</code> files.</li>
+        <li>If you need it, copy <code>env.txt</code> back as <code>.env</code> (it keeps <code>SESSION_SECRET_KEY</code> the same).</li>
+        <li>Start the app: <code>docker compose up -d --build --force-recreate</code></li>
+      </ol>
+      <p>The settings zip has no audio. If you restore on a new machine, episodes show as processed but have no
+        files: reprocess the ones you need, or restore <code>data\podcasts</code> from a full backup. Full steps are in
+        <code>Documentation\WINDOWS_LAPTOP.md</code>.</p>
+    </div>
+  </div>
+</details>

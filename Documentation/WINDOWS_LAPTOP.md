@@ -168,6 +168,9 @@ The zip holds `podcasts.db` (a verified database snapshot, used for restoring),
 The snapshot contains provider API keys and password hashes, so keep the zips private. The
 script's header shows how to schedule it daily.
 
+The **Backup and restore** section at the bottom of the app's OpenSwim page shows these commands
+and the restore steps.
+
 To restore the settings on a fresh or broken install:
 
 1. `docker compose down`, then move the current `data\db` folder aside (do not delete it).
