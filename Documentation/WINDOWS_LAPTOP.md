@@ -43,6 +43,27 @@ before pulling changes that mention a database migration in `Documentation/CHANG
 The repository's `.gitattributes` keeps files LF, so Git's `core.autocrlf` setting on Windows
 can't put CRLF line endings into the Linux container.
 
+### Shutting down and restarting the laptop
+
+You don't need to stop the app first. Shut Windows down (or let it sleep) as usual.
+
+- `docker-compose.yml` sets `restart: unless-stopped`, so the container starts again by itself when
+  Docker Desktop starts. Turn on **Settings → General → Start Docker Desktop when you sign in to
+  your computer** in Docker Desktop, and the app is back at <http://localhost:8000> after you log in.
+- Podcasts, settings and the OpenSwim folder live in `.\data` on disk, so a shutdown loses nothing.
+- An episode that was processing when the laptop went off is requeued on the next start and
+  processed again from the beginning. Shutting down while the dashboard shows nothing processing
+  avoids redoing that work.
+- Sleep is fine: processing pauses and carries on when the laptop wakes.
+- Don't shut down while `copy-to-openswim.ps1` is running. Let it finish and eject the headphones.
+  If a copy was cut off, run the script again; it rewrites the numbered files from scratch.
+
+To stop the app by hand instead, use the Stop and Start buttons on the container in Docker
+Desktop, or run `docker compose stop` and later `docker compose start` from the checkout. A
+container you stopped by hand **stays stopped** after a reboot (that is what `unless-stopped`
+means) until you start it again. An ordinary restart doesn't need `--force-recreate`; that is only
+for updates.
+
 ## 3. Network exposure and login
 
 The fork's compose file publishes port 8000 on **127.0.0.1 only**, so other devices on your
