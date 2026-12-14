@@ -58,6 +58,8 @@ and the export can be rebuilt from published audio at any time.
   takes an online DB snapshot, copies the data folder additively, can optionally copy `.env`, and
   prunes only its own snapshots. Still to do on the laptop: choose a destination disk and register
   the nightly task (the command is in the script header).
+  *(2026-12-14)* `scripts/windows/backup-settings.ps1` adds a small settings-only zip (DB snapshot,
+  OPML, readable summary; no audio) for frequent backups.
 - [~] **Tune processing for the laptop CPU.** *(settings 2026-12-11)* Laptop: i7 10th-gen U-series
   (assumed i7-10710U, 6C/12T), 16 GB RAM and Intel UHD graphics, so **no CUDA**. Recommended
   settings are in `Documentation/WINDOWS_LAPTOP.md` §4: WSL 8 GB / 8 CPUs, `base` model, `int8`

@@ -150,6 +150,34 @@ The script keeps the newest 14 `podcasts-scheduled-*.db` snapshots in `data\back
 how to register a nightly Task Scheduler job. Use a destination on a different drive, or a synced
 or external disk. To restore, follow [RECOVERY.md](RECOVERY.md).
 
+### Settings-only backup
+
+`scripts\windows\backup-settings.ps1` saves only what you set up, not the audio: all settings,
+the podcast list with each podcast's settings, episode state and history, the episode picker's
+start points and the OpenSwim list order. Each run writes one small zip, by default to
+`Documents\PAR-Settings-Backups`, and keeps the newest 30 (`-Keep`). The container must be running.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\backup-settings.ps1
+# options: -Destination E:\PAR-Settings  -IncludeEnv  -Keep 10
+```
+
+The zip holds `podcasts.db` (a verified database snapshot, used for restoring),
+`subscriptions.opml` (the source feeds, importable into PAR or any podcast app) and
+`summary.json` (a readable copy with secrets redacted). `-IncludeEnv` adds `.env` as `env.txt`.
+The snapshot contains provider API keys and password hashes, so keep the zips private. The
+script's header shows how to schedule it daily.
+
+To restore the settings on a fresh or broken install:
+
+1. `docker compose down`, then move the current `data\db` folder aside (do not delete it).
+2. Create `data\db` again and copy `podcasts.db` from the zip into it. Do not reuse old
+   `podcasts.db-wal` or `-shm` files.
+3. `docker compose up -d --build --force-recreate`.
+
+Episodes that were already processed show their old status, but their audio is not in the zip.
+On a new machine, reprocess the ones you need, or restore `data\podcasts` from a full backup.
+
 ## 6. OpenSwim Pro playback-order test
 
 Before relying on numbered filenames, find out whether the headphones play files in **filename

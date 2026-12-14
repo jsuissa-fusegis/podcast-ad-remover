@@ -78,6 +78,7 @@ with FFmpeg, then atomically publishes the MP3 and regenerates the RSS feeds.
 | Fork: splitting long exports (P4) | `openswim_export.split_points_for`/`plan_split_points`/`split_audio`, `EXPORT_MAX_PART_MINUTES` |
 | Fork: export audio + settings (P5) | `openswim_export.export_settings`/`process_audio`/`start_background_sync`, `fork_settings` table |
 | Fork: uploads (own files, audiobooks) | `app/core/uploads.py` (`upload` source adapter via `sources.get_source_adapter`), `POST /api/openswim/uploads` |
+| Fork: settings-only backup | `scripts/export_settings_backup.py` (in container), `scripts/windows/backup-settings.ps1` |
 | Fork: migrations | `app/infra/fork_migrations.py` (appended to `FORMAL_MIGRATIONS`; ids contain `fork`) |
 
 **Data layout:** `/data/db/podcasts.db`, `/data/podcasts/{slug}/episode-{id}/attempt-{token}/`

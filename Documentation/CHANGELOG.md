@@ -6,6 +6,7 @@
 
 - Add `CLAUDE.md` with fork-specific agent guidance: no Docker Hub publishing, `dev` as the deploy branch, Windows Docker Desktop update steps and local verification environment.
 - Add root `ROADMAP.md` for fork priorities: episode picker, OpenSwim export folder and ordering, long-episode splitting, and security/reliability work.
+- **Settings-only backup.** `scripts\windows\backup-settings.ps1` writes a small zip per run with a verified database snapshot (all settings, podcasts and their settings, episode state, picker start points and the OpenSwim order), the source feeds as OPML and a readable `summary.json` with secrets redacted. No audio, transcripts or models. It uses the new `scripts/export_settings_backup.py`. Restore steps are in `Documentation/WINDOWS_LAPTOP.md`.
 - Fix: `copy-to-openswim.ps1` failed with "New-Item : The path is not of a legal form" when copying to the root of the headphones (no `-TargetFolder`). Windows PowerShell 5.1 rejects `New-Item` on a drive root, so the script now creates the target folder only when it is missing.
 - OpenSwim page: **multi-select**. Tick rows to move them together (top/up/down/bottom, or drag the selection) or to **Remove selected**. Each row gains **Remove above**. Removals renumber the remaining files from 001 (`renumber` on `POST /api/openswim/clear`; `openswim_export.reorder(None)` compacts).
 - OpenSwim page: each row gains **Move to top** and **Move to bottom** buttons beside ↑/↓.
